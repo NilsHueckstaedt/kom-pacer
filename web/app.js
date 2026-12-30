@@ -427,6 +427,17 @@
     return KP.interp(p.d, p.t, dist);
   }
 
+  // Rollentrainer: kein GPS. Tempo und Strecke werden aus der Leistung errechnet (flache Straße, kein Wind).
+  let indoor = store.get("kp_indoor", false), vInd = 0;
+  function flatSpeed(p) {
+    if (p == null || p < 15) return 0;
+    const r = rider(), k = 0.5 * 1.2 * r.cda, f = r.crr * r.mass * 9.81, P = p * r.eta;
+    let lo = 0, hi = 25; for (let i = 0; i < 24; i++) { const v = (lo + hi) / 2; if (k * v * v * v + f * v > P) hi = v; else lo = v; }
+    return lo;
+  }
+  function setIndoor(on) { indoor = !!on; store.set("kp_indoor", indoor); vInd = 0; if (indoor) stopGps(); else startGps(); }
+  function feedPower(w, rpm) { const now = Date.now(); bleBuf.push([now, w]); bleBuf = bleBuf.filter((x) => now - x[0] <= 3000);
+    blePower = bleBuf.reduce((a, x) => a + x[1], 0) / bleBuf.length; bleAt = nowFn(); if (rpm != null) { cad = rpm; cadAt = now; } }
   function tick() {
     const now = nowFn(), fresh = fix && now - fix.t <= 6000;
     if (fresh) {
@@ -436,6 +447,7 @@
       accS = 0.7 * accS + 0.3 * acc;
       vPrev = vS;
     } else { vS = 0; vPrev = null; }
+    if (indoor) { vS = 0.7 * vInd + 0.3 * flatSpeed(live(blePower, bleAt, now)); vInd = vS < 0.05 ? 0 : vS; vS = vInd; }
     // jeder Schritt für sich: ein Fehler in einem Teil hält die übrigen nicht an
     safe("Aufzeichnung", () => recStep(now, fresh));
     safe("KOM-Suche", () => { if (autoDue()) autoRound().catch((e) => { A.busy = false; A.pause = Date.now() + 60000; logErr("KOM-Suche", e); }); });
@@ -628,7 +640,7 @@
   // ---------- GPS, Wachbleiben, Bluetooth ----------
   let watchId = null, lock = null;
   function startGps() {
-    if (watchId != null || !navigator.geolocation) return;
+    if (watchId != null || !navigator.geolocation || indoor) return;
     watchId = navigator.geolocation.watchPosition(
       (p) => onFix(p.coords.latitude, p.coords.longitude, p.coords.speed, p.coords.accuracy, Date.now(), p.coords.altitude),
       (err) => { $("status").textContent = err.code === 1 ? (window.__native ? "Standort-Zugriff erlauben (Einstellungen → KOM Pacer → Standort)" : "Standort-Zugriff erlauben (Einstellungen → Safari)") : "Kein GPS-Signal"; },
@@ -722,6 +734,17 @@
   let recLast = null, altS = null, altRef = null, recTicks = 0;
   const live = (val, at, now) => (val != null && now - at < 5000 ? val : null);
   function recStep(now, fresh) {
+    if (indoor) {
+      if (!rec.on) return;
+      if (vS > 0.8) {
+        rec.mov += 1; rec.dist += vS; rec.indoor = true;
+        const rn = Date.now(), p = live(blePower, bleAt, nowFn()), c = live(cad, cadAt, rn), h = live(hr, hrAt, rn);
+        if (p != null) { rec.pSum += p; rec.pN += 1; }
+        rec.samples.push([Math.round(now / 1000), null, null, null, +rec.dist.toFixed(1), +vS.toFixed(2), p == null ? null : Math.round(p), h, c == null ? null : Math.round(c)]);
+      }
+      if (++recTicks % 15 === 0) saveRec();
+      return;
+    }
     if (!rec.on || !fresh) { recLast = null; return; }
     const moving = vS > 0.8;
     if (moving) {
@@ -766,7 +789,7 @@
       `<Lap StartTime="${iso(s0[0])}"><TotalTimeSeconds>${Math.round(rec.mov)}</TotalTimeSeconds><DistanceMeters>${rec.dist.toFixed(1)}</DistanceMeters>` +
       "<Intensity>Active</Intensity><TriggerMethod>Manual</TriggerMethod><Track>\n";
     for (const p of rec.samples) {
-      x += `<Trackpoint><Time>${iso(p[0])}</Time><Position><LatitudeDegrees>${p[1]}</LatitudeDegrees><LongitudeDegrees>${p[2]}</LongitudeDegrees></Position>` +
+      x += `<Trackpoint><Time>${iso(p[0])}</Time>` + (p[1] == null ? "" : `<Position><LatitudeDegrees>${p[1]}</LatitudeDegrees><LongitudeDegrees>${p[2]}</LongitudeDegrees></Position>`) +
         (p[3] == null ? "" : `<AltitudeMeters>${p[3]}</AltitudeMeters>`) + `<DistanceMeters>${p[4]}</DistanceMeters>` +
         (p[7] == null ? "" : `<HeartRateBpm><Value>${p[7]}</Value></HeartRateBpm>`) + (p[8] == null ? "" : `<Cadence>${p[8]}</Cadence>`) +
         `<Extensions><ns3:TPX><ns3:Speed>${p[5]}</ns3:Speed>` + (p[6] == null ? "" : `<ns3:Watts>${p[6]}</ns3:Watts>`) + "</ns3:TPX></Extensions></Trackpoint>\n";
@@ -798,6 +821,7 @@
     $("clock").textContent = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
     const p = live(blePower, bleAt, nowFn()), h = live(hr, hrAt, rn), c = live(cad, cadAt, rn);
     $("sPow").className = p != null ? "on" : ""; $("sHr").className = h != null ? "on" : ""; $("sGps").className = fresh ? "on" : "";
+    if (indoor) $("status").textContent = "Rollentrainer – Tempo aus der Leistung";
     $("gpsq").textContent = fresh ? "GPS ±" + Math.round(fix.acc || 0) + " m" : "GPS";
     $("tripLbl").textContent = rec.on ? "Fahrt · Aufzeichnung läuft" : rec.samples.length ? "Fahrt · pausiert" : "Fahrt";
     $("spd").textContent = (vS * 3.6).toFixed(1);
@@ -948,6 +972,6 @@
       toast("Neue Version verfügbar – hier tippen zum Aktualisieren.", () => { flush(); location.reload(); });
     });
   }
-  window.__kp = { powerCap, powerCurve, bestPowers, segBrief, awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
+  window.__kp = { indoor: () => indoor, setIndoor, feedPower, onPower, powerCap, powerCurve, bestPowers, segBrief, awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
     power: () => live(blePower, bleAt, nowFn()), store, show };
 })();

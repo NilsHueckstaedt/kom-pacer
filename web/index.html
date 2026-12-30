@@ -197,6 +197,8 @@
   details.week > summary span { flex:1; min-width:0; text-align:right; color:var(--dim); font-size:13px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   details.week.cur > summary { box-shadow:inset 0 0 0 2px var(--accent); }
   details.week .wk { margin-top:8px; }
+  #indoorRow { margin-top:12px; padding:14px 16px; font-weight:700; }
+  #indoorHint { margin:6px 6px 0; font-size:13px; }
   #planMsg { font-size:14px; font-weight:600; margin:8px 4px 0; }
   #planMsg:empty { display:none; }
   .prof { display:flex; align-items:flex-end; height:44px; gap:1px; margin-top:12px; }
@@ -382,6 +384,8 @@
     <h1>Training</h1>
     <div id="planMsg"></div>
     <button class="btn primary" id="ftpSet" style="display:none"></button>
+    <label class="switch card" id="indoorRow">Auf der Rolle fahren <input type="checkbox" id="indoor"></label>
+    <p class="hint" id="indoorHint">Ohne GPS: Tempo und Strecke kommen aus der Leistung. Die Wattvorgaben sinken, lange Ausfahrten werden durch kürzere Rollen-Einheiten ersetzt.</p>
     <div id="planNext"></div>
 
     <div id="planHead">
@@ -405,6 +409,9 @@
     <details class="sec card">
       <summary><h2>Plan anpassen</h2></summary>
       <p class="hint">Krank oder im Urlaub? Dann rutscht alles Offene eine Woche nach hinten. Die Wattvorgaben folgen deiner FTP im Menü unter „Fahrer &amp; Rad“.</p>
+      <label for="inPct">Leistung auf der Rolle in % der FTP</label>
+      <input class="f" id="inPct" inputmode="decimal">
+      <p class="hint">Drinnen schafft man meist 5 bis 10 % weniger als draußen. Mit 93 % werden alle Vorgaben auf der Rolle entsprechend gesenkt. Fühlt es sich zu hart an, stell 90 ein.</p>
       <button class="btn" id="tpShift">Plan um eine Woche verschieben</button>
       <button class="btn" id="tpDrop">Plan entfernen</button>
       <button class="btn primary" id="tpLoad">12-Wochen-Plan ab Januar laden</button>
@@ -443,6 +450,9 @@
     <h3 class="sub">Leistung</h3>
     <button class="btn" id="ble">Powermeter verbinden</button>
     <p class="hint" id="bleHint"></p>
+    <h3 class="sub">Rollentrainer</h3>
+    <button class="btn" id="bleTrainer">Smart-Trainer verbinden</button>
+    <p class="hint" id="trainerHint">Liefert die Leistung und stellt im Training den Widerstand von selbst auf die Ziel-Watt.</p>
     <h3 class="sub">Puls</h3>
     <button class="btn" id="bleHr">Pulsgurt verbinden</button>
     <p class="hint" id="hrHint"></p>

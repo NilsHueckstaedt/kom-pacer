@@ -504,6 +504,47 @@ async function testNative(browser) {
   await ctx.close();
 }
 
+// Rollentrainer: Smart-Trainer steuern, Rollen-Fassungen, Aufzeichnung ohne GPS
+async function testIndoor(browser) {
+  console.log("\nRollentrainer: Widerstand folgt dem Plan, Rollen-Einheiten, Aufzeichnung ohne GPS");
+  const { ctx, page } = await newPage(browser, { latitude: 52.4, longitude: 13.06 });
+  await page.addInitScript(() => {
+    const writes = []; window.__trainer = { writes, watts: 200 };
+    const ibd = new EventTarget(); ibd.startNotifications = async () => setInterval(() => { const dv = new DataView(new ArrayBuffer(8)); dv.setUint16(0, 0x44, true); dv.setUint16(2, 3000, true); dv.setUint16(4, 180, true); dv.setInt16(6, window.__trainer.watts, true);
+      ibd.value = dv; ibd.dispatchEvent(new Event("characteristicvaluechanged")); }, 300);
+    const cp = new EventTarget(); cp.startNotifications = async () => {}; cp.writeValue = async (v) => { writes.push(Array.from(v)); };
+    const dev = new EventTarget(); dev.name = "KICKR";
+    dev.gatt = { connect: async () => ({ getPrimaryService: async (s) => { if (s !== 0x1826) throw new Error("kein Dienst"); return { getCharacteristic: async (c) => (c === 0x2ad9 ? cp : ibd) }; } }) };
+    Object.defineProperty(navigator, "bluetooth", { value: { requestDevice: async () => dev }, configurable: true });
+  });
+  await offline(page, [[13, 52], [13.001, 52]]);
+  await page.goto(URL);
+  await menu(page);
+  await page.click("#bleTrainer"); await page.waitForFunction(() => __train.erg().on, null, { timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(1500);
+  const c = await page.evaluate(() => ({ hint: trainerHint.textContent, first: __trainer.writes[0], indoor: __kp.indoor(), p: Math.round(__kp.power()) }));
+  check("F37", "Smart-Trainer koppelt, liefert die Leistung, übergibt die Steuerung und schaltet auf Rolle um", /Verbunden: KICKR/.test(c.hint) && /automatisch gestellt/.test(c.hint) && c.first.join() === "0" && c.indoor && c.p === 200, c.hint);
+  await page.click('#tabs button[data-v="train"]');
+  const v = await page.evaluate(() => { const t = __train.tp(), tot = (x) => x.steps.reduce((a, s) => a + s.dur, 0), sat = t.find((w) => w.name === "Grundlage 3:00 h"), thr = t.find((w) => w.name === "Schwelle 4×8");
+    document.querySelectorAll("#planWeeks details.week")[2].open = true;
+    return { out: tot(sat), alt: tot(sat.alt), altName: sat.alt.name, shown: /Grundlage Rolle 1:45 h/.test(planWeeks.textContent) && !/Grundlage 3:00 h/.test(planWeeks.textContent), thr: __train.watts(thr.steps[10], 0), info: planInfo.textContent, n: t.filter((w) => w.alt).length }; });
+  check("F37", "Auf der Rolle ersetzen kürzere Einheiten die langen Ausfahrten (3:00 h → 1:45 h)", v.out === 10800 && v.alt === 6300 && v.shown && v.n >= 10, `${v.altName}, ${v.n} Einheiten mit Rollen-Fassung`);
+  check("F37", "Auf der Rolle sinken die Vorgaben auf 93 % (Schwelle 250 W → 233 W)", v.thr === 233 && /auf der Rolle 233 W \(93 %\)/.test(v.info), v.info);
+  await page.screenshot({ path: path.join(SHOTS, "training-rolle.png") });
+  // Schwelle im Zeitraffer: Aufwärmen (Rampe), dann Intervalle
+  await page.evaluate(() => { window.__wkSpeed = 60; __train.start(__train.tp().find((w) => w.name === "Sprints 8×15 s").id); });
+  await page.waitForTimeout(16000);
+  const e = await page.evaluate(() => { const w = __trainer.writes.slice(1), tg = w.filter((x) => x[0] === 5).map((x) => x[1] + 256 * x[2]);
+    return { tg, free: w.some((x) => x[0] === 0x11), rec: __kp.rec(), speed: __kp.speed && __kp.speed(), gps: __kp.rec().samples.every((x) => x[1] === null), tcx: __kp.tcx() }; });
+  check("F37", "Im Training stellt der Trainer die Ziel-Watt ein (Rampe steigt), bei freien Abschnitten gibt er frei", e.tg.length >= 3 && e.tg[0] >= 100 && e.tg[0] < 130 && Math.max(...e.tg) <= 175 && e.tg[1] > e.tg[0] && e.free, e.tg.slice(0, 6).join(" → ") + " W");
+  check("F37", "Aufzeichnung ohne GPS: Zeit, Leistung und errechnete Strecke; Datei ohne Positionen", e.rec.on && e.rec.indoor && e.rec.samples.length >= 8 && e.gps && e.rec.dist > 50 && e.rec.samples[5][6] === 200 && !/<Position>/.test(e.tcx) && /<ns3:Watts>200</.test(e.tcx), `${e.rec.samples.length} Messpunkte, ${Math.round(e.rec.dist)} m`);
+  await page.evaluate(() => { __trainer.watts = 0; }); await page.waitForTimeout(4500);
+  const n1 = await page.evaluate(() => __kp.rec().samples.length); await page.waitForTimeout(2000);
+  check("F37", "Ohne Tritt pausiert die Aufzeichnung von selbst", await page.evaluate((n1) => __kp.rec().samples.length === n1, n1));
+  check("N5", "Keine Skriptfehler", page.errs.length === 0, page.errs.join("; "));
+  await ctx.close();
+}
+
 async function testStrava(browser) {
   console.log("\nStrava: Anmeldung, Token-Erneuerung, Hochladen");
   const { ctx, page } = await newPage(browser, { latitude: 52.4, longitude: 13.06 });
@@ -655,7 +696,7 @@ let URL;
   fs.mkdirSync(SHOTS, { recursive: true });
   const browser = await chromium.launch();
   const only = process.argv.find((a) => a.startsWith("--only="));
-  const tests = { kom: testKomSimulation, rad: testBikeComputerAndKom, nav: testNavigation, live: testLiveKoms, robust: testRobust, pop: testSegPopup, native: testNative, strava: testStrava, plan: testTraining };
+  const tests = { kom: testKomSimulation, rad: testBikeComputerAndKom, nav: testNavigation, live: testLiveKoms, robust: testRobust, pop: testSegPopup, native: testNative, rolle: testIndoor, strava: testStrava, plan: testTraining };
   try {
     for (const [k, t] of Object.entries(tests)) if (!only || only === "--only=" + k) await t(browser);
     if (ONLINE) await testOnline(browser);

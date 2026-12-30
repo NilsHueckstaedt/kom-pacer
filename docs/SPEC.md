@@ -42,7 +42,7 @@ Jede Anforderung hat eine Nummer; die Tests in `web/tests/e2e.js` nennen die Num
 | F31 | KOM-Reiter zeigt immer den Namen des aktuellen bzw. nächsten KOM, Entfernung und Zeit bis zum Start, Kenndaten (Länge, Steigung, KOM-Zeit, nötige Leistung, Wind) und den übernächsten KOM; oben bleibt die Soll-Leistung | „live sehen, welcher KOM gleich kommt“ |
 | F27 | KOM-Segmente und KOM-Zeiten aus Strava laden – auch nie gefahrene | „müssen aus Strava importierbar sein“ |
 | F32 | KOMs live aus Strava: Sobald eine Fahrt läuft, lädt die App die Segmente rund um die Position und voraus von selbst – bekannt aus den eigenen Fahrten der Umgebung, den Stern-Segmenten und, wo Strava sie erlaubt, der Segmentsuche – (KOM-Zeit, Verlauf, Höhenprofil), zeigt den nächsten mit Richtung, Entfernung und nötiger Leistung, speichert sie für später und frischt KOM-Zeiten täglich auf; abschaltbar im Menü | „er muss sie sich quasi live aus Strava ziehen“ |
-| F33 | Tipp auf ein Segment in der Karte zeigt eine Kurzübersicht: Länge, Steigung, KOM-Zeit, nötiges Tempo, nötige Leistung beim aktuellen Wind und eine Einschätzung, ob das mit der eigenen Leistung (aus der FTP geschätzt) machbar ist; von dort lässt sich zum Start navigieren | „kurze Übersicht wie schnell, wie viel Leistung nötig und ob machbar“ |
+| F33 | Tipp auf ein Segment in der Karte zeigt eine Kurzübersicht: Länge, Steigung, KOM-Zeit, nötiges Tempo, nötige Leistung beim aktuellen Wind und eine Einschätzung, ob das mit der eigenen Leistung machbar ist (Bestwerte je Dauer aus den Strava-Fahrten mit Powermeter der letzten 120 Tage; solange weniger als drei vorliegen, aus der FTP geschätzt); von dort lässt sich zum Start navigieren | „kurze Übersicht wie schnell, wie viel Leistung nötig und ob machbar“ |
 
 ### Nicht funktional
 
@@ -130,7 +130,7 @@ nachgebildeten Bluetooth-Sensoren und nachgebildeten Diensten. Mit `--online` zu
 | F22–F26, F28–F31 | ja | – |
 | F27 | von Hand gegen echtes Strava geprüft | – |
 | F32 | ja, mit nachgebildetem Strava | unterwegs mit echtem Strava (die Segmentsuche lehnt Strava für diesen Zugang ab; Limit 100 Abfragen je 15 min) |
-| F33 | ja | ob die Einschätzung zur eigenen Form passt (Schätzung aus der FTP) |
+| F33 | ja | Leistungsdaten vom echten Strava |
 | N3, N5 | ja | – |
 | N7, N8 | ja | Offline-Start auf dem iPhone (Safari und Home-Bildschirm) |
 | N9 | nein (nur über die übrigen Tests abgesichert) | tatsächlicher Akkuverbrauch auf dem iPhone |

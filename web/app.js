@@ -249,6 +249,37 @@
   const A = { at: 0, lat: 0, lon: 0, busy: false, pause: 0, msg: "", more: false, hint: "" };
   // Verzeichnis bekannter Segmente: seg[id] = [Name, Start-Breite, Start-Länge, Länge m, Ø Steigung %]
   let idx = Object.assign({ seg: {}, acts: {}, skip: {}, list: [], starAt: 0, listAt: 0, noExplore: 0 }, store.get("kp_idx", {}));
+  // Eigene Bestleistungen: beste Durchschnittsleistung je Dauer aus den Fahrten mit Powermeter der letzten 120 Tage
+  const PC_DAYS = 120, PC_DUR = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 480, 600, 900, 1200, 1800, 2700, 3600];
+  let pc = Object.assign({ acts: {} }, store.get("kp_pc", {}));
+  function bestPowers(time, watts) {
+    // auf Sekundenraster bringen; Pausen und Lücken zählen als 0 W
+    const n = Math.min(6 * 3600, (time[time.length - 1] || 0) + 1), w = new Float32Array(n + 1);
+    for (let i = 0; i < time.length; i++) {
+      const t = time[i], v = watts[i] || 0;
+      if (t >= n) break;
+      w[t] = v;
+      if (i + 1 < time.length && time[i + 1] - t <= 3) for (let k = t + 1; k < time[i + 1] && k < n; k++) w[k] = v;
+    }
+    const pre = new Float64Array(n + 1);
+    for (let i = 0; i < n; i++) pre[i + 1] = pre[i] + w[i];
+    return PC_DUR.map((d) => { if (d > n) return 0; let best = 0; for (let i = d; i <= n; i++) { const x = pre[i] - pre[i - d]; if (x > best) best = x; } return Math.round(best / d); });
+  }
+  function powerCurve() {
+    const best = PC_DUR.map(() => 0); let n = 0;
+    for (const id in pc.acts) { const b = pc.acts[id].b; if (!b || !b.length) continue; n++; b.forEach((v, i) => { if (v > best[i]) best[i] = v; }); }
+    for (let i = best.length - 2; i >= 0; i--) if (best[i] < best[i + 1]) best[i] = best[i + 1];     // kürzer geht immer mindestens so viel
+    return { n, best };
+  }
+  // Höchstleistung über t Sekunden: aus den Strava-Bestleistungen, sonst grob aus der FTP (FTP + 20 kJ / t)
+  function powerCap(t) {
+    const ftp = +cfg.ftp || 250, model = t <= 3600 ? Math.min(5 * ftp, ftp + 20000 / t) : ftp * Math.pow(3600 / t, 0.07), c = powerCurve();
+    if (c.n < 3 || !c.best[0]) return { w: model, n: c.n, real: false };
+    const lt = Math.log(Math.max(PC_DUR[0], Math.min(t, 3600)));
+    let w = KP.interp(PC_DUR.map(Math.log), c.best, lt);
+    if (t > 3600) w *= Math.pow(3600 / t, 0.07);
+    return w > 0 ? { w, n: c.n, real: true } : { w: model, n: c.n, real: false };
+  }
   function addIdx(s) {
     if (!s || !s.id || !s.start_latlng || s.start_latlng.length < 2 || s.hazardous || (s.activity_type && s.activity_type !== "Ride")) return;
     const g = s.average_grade != null ? s.average_grade : s.avg_grade;
@@ -299,14 +330,27 @@
       if (t0 - (idx.starAt || 0) > DAY / 4) await soft(async () => { const l = await api("/segments/starred?per_page=200", token); (Array.isArray(l) ? l : []).forEach(addIdx); idx.starAt = t0; });
       // c) Segmente aus den eigenen Fahrten der Umgebung (je Runde höchstens zwei Fahrten auswerten)
       const mayActs = !stravaOn() || /activity:read/.test(window.__strava.state().scope || "");
-      let pending = [];
+      let pending = [], pwTodo = [];
       if (mayActs) {
         if (t0 - (idx.listAt || 0) > DAY / 4) await soft(async () => {
           const l = await api("/athlete/activities?per_page=60", token);
           idx.list = (Array.isArray(l) ? l : []).filter((a) => /Ride$/.test(a.sport_type || a.type || "") && !/Virtual/.test(a.sport_type || a.type || "") && !a.trainer)
             .map((a) => [a.id, a.start_latlng && a.start_latlng.length ? +a.start_latlng[0].toFixed(3) : null, a.start_latlng && a.start_latlng.length ? +a.start_latlng[1].toFixed(3) : null]);
+          idx.pw = (Array.isArray(l) ? l : []).filter((a) => a.device_watts && /Ride$/.test(a.sport_type || a.type || "") && t0 - Date.parse(a.start_date) < PC_DAYS * DAY).map((a) => [a.id, Date.parse(a.start_date)]);
           idx.listAt = t0;
         });
+        // d) Bestleistungen: je Runde die Leistungsdaten einer Fahrt mit Powermeter auswerten
+        pwTodo = (idx.pw || []).filter((a) => !pc.acts[a[0]]);
+        if (pwTodo.length) {
+          const a = pwTodo[0];
+          const err = await soft(async () => {
+            const st = await api(`/activities/${a[0]}/streams?keys=watts,time&key_by_type=true`, token);
+            pc.acts[a[0]] = { t: a[1], b: st.watts && st.time ? bestPowers(st.time.data, st.watts.data) : [] };
+          });
+          if (err && err.code === 404) pc.acts[a[0]] = { t: a[1], b: [] };
+          for (const id in pc.acts) if (t0 - pc.acts[id].t > PC_DAYS * DAY) delete pc.acts[id];
+          store.set("kp_pc", pc);
+        }
         pending = (idx.list || []).filter((a) => !idx.acts[a[0]] && (a[1] == null || KP.haversine(p.lat, p.lon, a[1], a[2]) < 60000));
         for (const a of pending.slice(0, 2)) {
           const err = await soft(async () => { ((await api(`/activities/${a[0]}?include_all_efforts=true`, token)).segment_efforts || []).forEach((x) => addIdx(x.segment)); });
@@ -326,7 +370,7 @@
         try { raw = await fetchSeg(x.id, token, true); } catch (e) { if (e.code !== 403 && e.code !== 404) throw e; }
         if (raw) { putSeg(raw); n++; } else { idx.skip[x.id] = 1; store.set("kp_idx", idx); }
       }
-      A.more = todo.length > AUTO_PER_ROUND || pending.length > 2;
+      A.more = todo.length > AUTO_PER_ROUND || pending.length > 2 || pwTodo.length > 1;
       // KOM-Zeiten der Segmente in der Nähe höchstens einmal am Tag auffrischen
       const stale = near.filter((x) => known.has(x.id) && t0 - (known.get(x.id).at || 0) > DAY);
       for (const x of stale.slice(0, 2)) {
@@ -422,12 +466,13 @@
   // Kurzübersicht zu einem Segment (für die Karte): was der KOM verlangt und ob das zur eigenen Leistung passt.
   // Eigene Höchstleistung über die Dauer t grob aus der FTP: P(t) = FTP + W′/t mit W′ = 20 kJ (typische anaerobe Reserve).
   function segBrief(seg) {
-    const r = rider(), e = env(), i = segInfo(seg, r, e), t = Math.max(5, seg.kom - +cfg.margin), ftp = +cfg.ftp || 250;
-    const cap = t <= 3600 ? Math.min(5 * ftp, ftp + 20000 / t) : ftp * Math.pow(3600 / t, 0.07), q = i.need / cap;
+    const r = rider(), e = env(), i = segInfo(seg, r, e), t = Math.max(5, seg.kom - +cfg.margin);
+    const pcap = powerCap(t), cap = pcap.w, q = i.need / cap;
     const v = q <= 0.9 ? ["Machbar", "ok"] : q <= 1 ? ["Knapp machbar – alles geben", "warn"] : q <= 1.12 ? ["Sehr schwer – nur mit Rückenwind oder Windschatten", "warn"] : ["Derzeit außer Reichweite", "bad"];
     return { name: seg.name, len: fmtDist(i.len), grade: (i.grade >= 0 ? "+" : "−") + Math.abs(i.grade * 100).toFixed(1).replace(".", ",") + " %", kom: fmt(seg.kom),
       kmh: i.kmh.toFixed(1).replace(".", ","), need: Math.round(i.need), cap: Math.round(cap), pct: Math.round(q * 100), verdict: v[0], cls: v[1],
       wind: Math.abs(i.hw) >= 0.3 ? (i.hw > 0 ? `Gegenwind ${i.hw.toFixed(1).replace(".", ",")} m/s` : `Rückenwind ${(-i.hw).toFixed(1).replace(".", ",")} m/s`) : "kaum Wind",
+      src: pcap.real ? `Dein Maximum: Bestwert über ${fmt(t)} aus ${pcap.n} Fahrten mit Powermeter (letzte ${PC_DAYS} Tage).` : `Dein Maximum über ${fmt(t)} ist aus der FTP geschätzt – Bestleistungen aus Strava liegen noch nicht vor.`,
       lat: seg.lat[0], lon: seg.lon[0] };
   }
   const fmtDist = (m) => (m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1).replace(".", ",") + " km" : Math.round(m / 10) * 10 + " m");
@@ -832,6 +877,11 @@
     put("secStravaSum", st ? "Verbunden" + (st.name ? " als " + st.name : "") : "Nicht verbunden");
     put("secRideSum", rec.on ? "Aufzeichnung läuft" : rec.samples.length ? `${(rec.dist / 1000).toFixed(1).replace(".", ",")} km nicht gespeichert` : "Keine Aufzeichnung");
     put("secKomSum", `${segs.length} geladen · live ${autoOn ? "an" : "aus"}`);
+    if ($("secRider").open) {
+      const c = powerCurve(), at = (d) => c.best[PC_DUR.indexOf(d)];
+      put("pcInfo", c.n >= 3 && c.best[0] ? `Deine Bestleistungen aus Strava (${c.n} Fahrten mit Powermeter, letzte ${PC_DAYS} Tage): 5 s ${at(5)} W · 1 min ${at(60)} W · 5 min ${at(300)} W · 20 min ${at(1200)} W. Daran misst die Karte, ob ein KOM machbar ist.`
+        : `Bestleistungen aus Strava: ${c.n ? c.n + " Fahrt" + (c.n > 1 ? "en" : "") + " ausgewertet, ab drei wird gerechnet" : "noch keine"}. Bis dahin schätzt die App aus der FTP. Die Fahrten werden nach und nach eingelesen, solange die App mit GPS offen ist.`);
+    }
     put("secRiderSum", `FTP ${cfg.ftp} W · ${cfg.weight} kg`);
     put("secWindSum", cfg.mws !== "" && !isNaN(+cfg.mws) ? `manuell ${cfg.mws} m/s` : "automatisch");
     put("secViewSum", store.get("kp_dark", false) ? "dunkel" : "wie das Handy");
@@ -898,6 +948,6 @@
       toast("Neue Version verfügbar – hier tippen zum Aktualisieren.", () => { flush(); location.reload(); });
     });
   }
-  window.__kp = { segBrief, awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
+  window.__kp = { powerCap, powerCurve, bestPowers, segBrief, awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
     power: () => live(blePower, bleAt, nowFn()), store, show };
 })();

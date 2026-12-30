@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>KOM Pacer</title>
+<style>
+  body { margin:0; min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; padding:24px; box-sizing:border-box;
+    background:#0f172a; color:#f8fafc; font:17px/1.4 -apple-system, system-ui, sans-serif; text-align:center; }
+  h1 { font-size:22px; margin:0; }
+  p { margin:0; color:#94a3b8; max-width:320px; }
+  button { margin-top:10px; border:none; border-radius:14px; padding:14px 28px; background:#0f9d6a; color:#fff; font:inherit; font-weight:700; }
+</style>
+<h1>Keine Verbindung</h1>
+<p>KOM Pacer lädt beim Start die aktuelle Version aus dem Netz. Sobald das iPhone wieder Empfang hat, geht es weiter.</p>
+<button id="again">Erneut versuchen</button>
+<script>
+  var url = "https://nilshueckstaedt.github.io/kom-pacer/web/";
+  function go() { location.replace(url); }
+  document.getElementById("again").onclick = go;
+  window.addEventListener("online", go);
+</script>
+</html>

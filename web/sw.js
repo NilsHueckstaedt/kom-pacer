@@ -1,6 +1,6 @@
 // KOM Pacer – Service Worker: App startet sofort und auch ohne Netz; Kartenkacheln werden zwischengespeichert.
 const SHELL = "kp-shell-v1", TILES = "kp-tiles-v1", TILE_MAX = 1500;
-const FILES = ["./", "index.html", "core.js", "app.js", "nav.js", "strava.js", "training.js", "vendor/leaflet.js", "vendor/leaflet.css", "icon.png", "manifest.webmanifest"];
+const FILES = ["./", "index.html", "native.js", "core.js", "app.js", "nav.js", "strava.js", "training.js", "vendor/leaflet.js", "vendor/leaflet.css", "icon.png", "manifest.webmanifest"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting()));

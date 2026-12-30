@@ -872,7 +872,7 @@
   const put = (id, t) => { const el = $(id); if (el.textContent !== t) el.textContent = t; };
   function renderMenu() {
     const now = nowFn(), pm = blePower != null && now - bleAt < 5000, pulse = hr != null && Date.now() - hrAt < 5000;
-    put("secSensSum", `Powermeter ${pm ? "✓" : "–"} · Puls ${pulse ? "✓" : "–"}`);
+    put("secSensSum", `Powermeter ${pm ? "✓" : "–"} · Puls ${pulse ? "✓" : "–"} · Radar ${window.__radar && __radar.connected() ? "✓" : "–"}`);
     const st = window.__strava && window.__strava.connected() ? window.__strava.state() : null;
     put("secStravaSum", st ? "Verbunden" + (st.name ? " als " + st.name : "") : "Nicht verbunden");
     put("secRideSum", rec.on ? "Aufzeichnung läuft" : rec.samples.length ? `${(rec.dist / 1000).toFixed(1).replace(".", ",")} km nicht gespeichert` : "Keine Aufzeichnung");

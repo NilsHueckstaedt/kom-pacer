@@ -47,7 +47,7 @@
     if (q.has("error")) { status("Anmeldung bei Strava abgebrochen.", "bad"); return; }
     if (q.get("state") !== st.state) { status("Anmeldung ungültig – bitte erneut verbinden.", "bad"); return; }
     if (!/activity:write/.test(q.get("scope") || "")) { status("Ohne die Erlaubnis „Aktivitäten hochladen“ kann nichts synchronisiert werden. Bitte erneut verbinden und den Haken gesetzt lassen.", "bad"); return; }
-    try { await tokenCall({ grant_type: "authorization_code", code: q.get("code") }); if (st.auto == null) st.auto = true; save(); render(); }
+    try { st.scope = q.get("scope"); await tokenCall({ grant_type: "authorization_code", code: q.get("code") }); if (st.auto == null) st.auto = true; save(); render(); }
     catch (e) { status(e.message, "bad"); }
   }
   function disconnect() {

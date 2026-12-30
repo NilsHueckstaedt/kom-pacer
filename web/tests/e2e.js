@@ -40,6 +40,7 @@ function mockSensors(watts, bpm) {
 // Externe Dienste abschalten bzw. nachbilden, damit die Tests ohne Internet reproduzierbar sind
 async function offline(page, routeCoords) {
   await page.route(/tile\.openstreetmap\.org|tilecache\.rainviewer\.com/, (r) => r.fulfill({ contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64") }));
+  await page.route(/www\.strava\.com\/api\/v3\/segments/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ segments: [] }) }));
   await page.route(/api\.open-meteo\.com/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ current: { temperature_2m: 8, surface_pressure: 1005, wind_speed_10m: 4, wind_direction_10m: 270 } }) }));
   await page.route(/api\.rainviewer\.com/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ host: "https://tilecache.rainviewer.com",
     radar: { past: [0, 1, 2, 3].map((k) => ({ time: 1798578000 + k * 600, path: "/v2/radar/test" + k })) } }) }));
@@ -241,6 +242,7 @@ async function testLiveKoms(browser) {
       const u = new (require("url").URL)(r.request().url()), m = u.pathname.match(/segments\/(\w+)(\/streams)?$/);
       calls.auth.add(r.request().headers().authorization);
       const json = (o) => r.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(o) });
+      if (r.request().headers().authorization === "Bearer ALT") return r.fulfill({ status: 401, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ message: "Authorization Error", errors: [{ resource: "Athlete", field: "access_token", code: "invalid" }] }) });
       if (limit) return r.fulfill({ status: 429, headers: { "access-control-allow-origin": "*" }, body: "{}" });
       if (m[1] === "explore") { calls.explore.push(u.searchParams.get("bounds"));
         return json({ segments: [ex(other), ex(raw), ex(raw, { id: 111, name: "Gesperrt" }), ex(raw, { id: 222, name: "Abfahrt", avg_grade: -6 }), ex(raw, { id: 333, name: "Kurz", distance: 90 })] }); }
@@ -291,6 +293,18 @@ async function testLiveKoms(browser) {
   const lim = await txt(page, "komStrip");
   check("F32", "Bei erreichtem Strava-Limit: Hinweis und Pause, keine Wiederholung im Sekundentakt", /Strava-Limit erreicht/.test(lim) && hits === 1, `${lim} (${hits} Abfrage)`);
   await ctx.close();
+  // 5) verbunden, aber Strava lehnt den gespeicherten Zugriffstoken ab: erneuern und wiederholen
+  limit = false;
+  ({ ctx, page } = await newPage(browser, at(-250), { fn: () => { localStorage.setItem("kp_strava", JSON.stringify({ cid: "1", secret: "s", access: "ALT", refresh: "REF", exp: Math.floor(Date.now() / 1000) + 20000, name: "Test" })); }, arg: null }));
+  const renew = [];
+  await mock(page);
+  await page.route(/www\.strava\.com\/oauth\/token/, (r) => { renew.push(Object.fromEntries(new URLSearchParams(r.request().postData())));
+    r.fulfill({ contentType: "application/json", body: JSON.stringify({ access_token: "NEU", refresh_token: "REF2", expires_at: Math.floor(Date.now() / 1000) + 21600 }) }); });
+  await page.goto(URL);
+  await page.waitForFunction(() => __kp.auto().at > 0 || __kp.auto().pause > 0, null, { timeout: 15000 });
+  const healed = await page.evaluate(() => ({ n: __kp.segs().length, msg: __kp.auto().msg }));
+  check("F32", "Abgelehnter Zugriffstoken wird von selbst erneuert, die KOMs kommen trotzdem", healed.n === 2 && renew.length === 1 && renew[0].grant_type === "refresh_token" && calls.auth.has("Bearer NEU"), `${healed.n} Segmente · ${healed.msg}`);
+  await ctx.close();
 }
 
 async function testStrava(browser) {
@@ -323,7 +337,7 @@ async function testStrava(browser) {
   await page.click("#stConnect");
   await page.waitForFunction(() => window.__strava && window.__strava.connected(), null, { timeout: 10000 });
   const a = calls.auth || {};
-  check("F19", "Anmeldung fordert Lese- und Upload-Recht an und kehrt zur App zurück", a.scope === "read,activity:write" && a.response_type === "code" && /index\.html$/.test(a.redirect_uri) && !/code=/.test(page.url()), a.scope);
+  check("F19", "Anmeldung fordert Lese- und Upload-Recht an und kehrt zur App zurück", a.scope === "read,read_all,activity:write" && a.response_type === "code" && /index\.html$/.test(a.redirect_uri) && !/code=/.test(page.url()), a.scope);
   check("F19", "Code wird gegen Token getauscht, Status „Verbunden als …“", calls.token[0].grant_type === "authorization_code" && calls.token[0].code === "CODE123" && /Verbunden als Test Fahrer/.test(await txt(page, "stStatus")), await txt(page, "stStatus"));
   // kurze Fahrt aufzeichnen
   await page.click('#tabs button[data-v="dash"]');

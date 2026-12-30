@@ -43,6 +43,7 @@ Jede Anforderung hat eine Nummer; die Tests in `web/tests/e2e.js` nennen die Num
 | F27 | KOM-Segmente und KOM-Zeiten aus Strava laden – auch nie gefahrene | „müssen aus Strava importierbar sein“ |
 | F32 | KOMs live aus Strava: Sobald eine Fahrt läuft, lädt die App die Segmente rund um die Position und voraus von selbst – bekannt aus den eigenen Fahrten der Umgebung, den Stern-Segmenten und, wo Strava sie erlaubt, der Segmentsuche – (KOM-Zeit, Verlauf, Höhenprofil), zeigt den nächsten mit Richtung, Entfernung und nötiger Leistung, speichert sie für später und frischt KOM-Zeiten täglich auf; abschaltbar im Menü | „er muss sie sich quasi live aus Strava ziehen“ |
 | F33 | Tipp auf ein Segment in der Karte zeigt eine Kurzübersicht: Länge, Steigung, KOM-Zeit, nötiges Tempo, nötige Leistung beim aktuellen Wind und eine Einschätzung, ob das mit der eigenen Leistung machbar ist (Bestwerte je Dauer aus den Strava-Fahrten mit Powermeter der letzten 120 Tage; solange weniger als drei vorliegen, aus der FTP geschätzt); von dort lässt sich zum Start navigieren | „kurze Übersicht wie schnell, wie viel Leistung nötig und ob machbar“ |
+| F34 | Native iPhone-App (Ordner `app/`, Capacitor): lädt die Web-App von GitHub Pages, sodass ein einmaliger Bau genügt; Standort läuft im Hintergrund weiter, Powermeter und Pulsgurt koppeln direkt über Bluetooth, der Bildschirm bleibt über den nativen Dienst an | „Ich will am liebsten eine App dafür richtig auf meinem iPhone haben“ |
 
 ### Nicht funktional
 
@@ -131,6 +132,7 @@ nachgebildeten Bluetooth-Sensoren und nachgebildeten Diensten. Mit `--online` zu
 | F27 | von Hand gegen echtes Strava geprüft | – |
 | F32 | ja, mit nachgebildetem Strava | unterwegs mit echtem Strava (die Segmentsuche lehnt Strava für diesen Zugang ab; Limit 100 Abfragen je 15 min) |
 | F33 | ja | Leistungsdaten vom echten Strava |
+| F34 | nur die Brücke, mit nachgebildeter App-Umgebung | Bau in Xcode, Verhalten auf dem echten iPhone (Hintergrund, Bluetooth, Strava-Anmeldung) |
 | N3, N5 | ja | – |
 | N7, N8 | ja | Offline-Start auf dem iPhone (Safari und Home-Bildschirm) |
 | N9 | nein (nur über die übrigen Tests abgesichert) | tatsächlicher Akkuverbrauch auf dem iPhone |

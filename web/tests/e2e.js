@@ -446,6 +446,43 @@ async function testSegPopup(browser) {
   await ctx.close();
 }
 
+// Native iPhone-App: die Brücke ersetzt Standort, Bluetooth und Wachbleiben (Capacitor nachgebildet)
+async function testNative(browser) {
+  console.log("\niPhone-App: Standort im Hintergrund, Bluetooth und Wachbleiben über die native Brücke");
+  const { ctx, page } = await newPage(browser, { latitude: 1, longitude: 1 }, { fn: () => {
+    const calls = [], listeners = {}; let gps = null;
+    window.__fake = { calls, listeners, gps: (loc, err) => gps && gps(loc, err) };
+    window.Capacitor = { isNativePlatform: () => true,
+      Plugins: { BackgroundGeolocation: {}, KeepAwake: {}, BluetoothLe: { addListener: async (k, f) => { listeners[k] = f; return { remove() { delete listeners[k]; } }; } } },
+      nativeCallback: (pl, m, o, cb) => { calls.push([pl, m, o]); gps = cb; return "cb7"; },
+      nativePromise: async (pl, m, o) => { calls.push([pl, m, o]); return m === "requestDevice" ? { deviceId: "AA-11", name: "Assioma" } : {}; } };
+  }, arg: null });
+  await offline(page, [[13, 52], [13.001, 52]]);
+  await page.goto(URL);
+  await page.waitForFunction(() => window.__native && __fake.calls.some((c) => c[1] === "addWatcher"), null, { timeout: 8000 }).catch(() => {});
+  const names = () => page.evaluate(() => __fake.calls.map((c) => c[0] + "." + c[1]));
+  await page.evaluate(() => { __fake.gps({ latitude: 52.4, longitude: 13.05, accuracy: 5, altitude: 40, speed: 8, bearing: 90, time: Date.now() }); });
+  await page.waitForTimeout(300);
+  const fx = await page.evaluate(() => { const f = __kp.fix(); return f ? [f.lat, f.lon] : null; });
+  check("F34", "Standort kommt vom nativen Hintergrund-Dienst statt vom Browser", fx && fx[0] === 52.4 && fx[1] === 13.05 && await page.evaluate(() => __native.gps && /zeichnet auf/.test(__fake.calls.find((c) => c[1] === "addWatcher")[2].backgroundTitle)), JSON.stringify(fx));
+  await page.evaluate(() => __kp.recToggle()); await page.waitForTimeout(1500);
+  check("F34", "Bildschirm bleibt während der Aufzeichnung über den nativen Dienst an", (await names()).includes("KeepAwake.keepAwake"));
+  await menu(page);
+  await page.click("#ble");
+  await page.waitForFunction(() => __fake.calls.some((c) => c[1] === "startNotifications"), null, { timeout: 5000 }).catch(() => {});
+  const ble = await page.evaluate(() => { const rq = __fake.calls.find((c) => c[1] === "requestDevice"), k = Object.keys(__fake.listeners).find((x) => /^notification/.test(x));
+    if (k) __fake.listeners[k]({ value: "2000fa0000000000" });
+    return { svc: rq && rq[2].services[0], key: k, hint: bleHint.textContent, off: ble.disabled }; });
+  await page.waitForTimeout(200);
+  const watts = await page.evaluate(() => __kp.power());
+  check("F34", "Powermeter koppelt in der App direkt über Bluetooth (ohne Bluefy) und liefert Leistung", ble.svc === "00001818-0000-1000-8000-00805f9b34fb" && ble.key === "notification|AA-11|00001818-0000-1000-8000-00805f9b34fb|00002a63-0000-1000-8000-00805f9b34fb" && /Verbunden: Assioma/.test(ble.hint) && !ble.off && watts === 250, `${ble.hint} · ${watts} W`);
+  await page.evaluate(() => { __fake.listeners["disconnected|AA-11"](); }); await page.waitForTimeout(600);
+  check("F34", "Nach einem Verbindungsabriss verbindet sich der Sensor von selbst neu", await page.evaluate(() => __fake.calls.filter((c) => c[1] === "connect").length === 2 && /Verbunden/.test(bleHint.textContent)));
+  await page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
+  check("N5", "Keine Skriptfehler", page.errs.length === 0, page.errs.join("; "));
+  await ctx.close();
+}
+
 async function testStrava(browser) {
   console.log("\nStrava: Anmeldung, Token-Erneuerung, Hochladen");
   const { ctx, page } = await newPage(browser, { latitude: 52.4, longitude: 13.06 });
@@ -577,7 +614,7 @@ let URL;
   fs.mkdirSync(SHOTS, { recursive: true });
   const browser = await chromium.launch();
   const only = process.argv.find((a) => a.startsWith("--only="));
-  const tests = { kom: testKomSimulation, rad: testBikeComputerAndKom, nav: testNavigation, live: testLiveKoms, robust: testRobust, pop: testSegPopup, strava: testStrava, plan: testTraining };
+  const tests = { kom: testKomSimulation, rad: testBikeComputerAndKom, nav: testNavigation, live: testLiveKoms, robust: testRobust, pop: testSegPopup, native: testNative, strava: testStrava, plan: testTraining };
   try {
     for (const [k, t] of Object.entries(tests)) if (!only || only === "--only=" + k) await t(browser);
     if (ONLINE) await testOnline(browser);

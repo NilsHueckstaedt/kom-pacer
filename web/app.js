@@ -631,7 +631,7 @@
     if (watchId != null || !navigator.geolocation) return;
     watchId = navigator.geolocation.watchPosition(
       (p) => onFix(p.coords.latitude, p.coords.longitude, p.coords.speed, p.coords.accuracy, Date.now(), p.coords.altitude),
-      (err) => { $("status").textContent = err.code === 1 ? "Standort-Zugriff erlauben (Einstellungen → Safari)" : "Kein GPS-Signal"; },
+      (err) => { $("status").textContent = err.code === 1 ? (window.__native ? "Standort-Zugriff erlauben (Einstellungen → KOM Pacer → Standort)" : "Standort-Zugriff erlauben (Einstellungen → Safari)") : "Kein GPS-Signal"; },
       { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
   }
   // Akku: Der Bildschirm bleibt nur an, solange es einen Grund gibt – Aufzeichnung, Navigation, Training,

@@ -1,0 +1,15 @@
+{
+  "appId": "io.github.nilshueckstaedt.kompacer",
+  "appName": "KOM Pacer",
+  "webDir": "www",
+  "server": {
+    "url": "https://nilshueckstaedt.github.io/kom-pacer/web/",
+    "allowNavigation": ["nilshueckstaedt.github.io", "www.strava.com", "strava.com"],
+    "errorPath": "offline.html"
+  },
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#0f172a",
+    "allowsLinkPreview": false
+  }
+}

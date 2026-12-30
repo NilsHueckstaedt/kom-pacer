@@ -3,8 +3,27 @@
   const KP = window.KP, $ = (id) => document.getElementById(id);
   const store = {
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
   };
+
+  // ---------- Fehlerprotokoll: nichts soll die Anzeige anhalten, aber jeder Fehler bleibt nachlesbar ----------
+  let errLog = store.get("kp_err", []);
+  function logErr(where, e) {
+    const msg = String((e && (e.message || e.reason)) || e).slice(0, 200), last = errLog[errLog.length - 1];
+    if (last && last.w === where && last.m === msg) { last.n = (last.n || 1) + 1; last.t = Date.now(); }
+    else errLog.push({ t: Date.now(), w: where, m: msg });
+    errLog = errLog.slice(-20);
+    store.set("kp_err", errLog);
+  }
+  const safe = (where, fn) => { try { return fn(); } catch (e) { logErr(where, e); } };
+  window.addEventListener("error", (ev) => logErr((ev.filename || "").split("/").pop() + ":" + (ev.lineno || 0), ev.error || ev.message));
+  window.addEventListener("unhandledrejection", (ev) => logErr("Hintergrund", ev.reason));
+  function toast(text, onTap) {
+    const el = $("toast");
+    el.textContent = text; el.style.display = "block"; el.className = "card" + (onTap ? " tap" : "");
+    el.onclick = onTap || null;
+    clearTimeout(toast.timer); toast.timer = setTimeout(() => { el.style.display = "none"; }, onTap ? 20000 : 7000);
+  }
 
   // ---------- Einstellungen ----------
   const DEF = { ftp: 250, weight: 75, bike: 10.5, cda: 0.37, crr: 0.005, margin: 1, wf: 0.7, mws: "", mwd: "" };
@@ -41,8 +60,21 @@
   function rebuild() {
     segs = rawSegs.map((r) => { if (!built.has(r)) built.set(r, KP.buildSegment(r)); return built.get(r); });
     if (curView === "setup") renderList();
-    for (const h of segHooks) { try { h(); } catch (e) {} }
+    for (const h of segHooks) safe("Segmente zeichnen", h);
   }
+  // Speichern gebündelt (beim Nachladen kommen mehrere Segmente kurz hintereinander). Ist der Speicher voll,
+  // fallen automatisch geladene Segmente weg, bis es passt – von Hand geladene bleiben.
+  let segSave = null;
+  function saveSegs() {
+    clearTimeout(segSave); segSave = null;
+    while (!store.set("kp_segs", rawSegs)) {
+      const i = rawSegs.findIndex((x) => x.auto && !(S.seg && S.seg.id === x.id));
+      if (i < 0) { toast("Speicher voll – Segmente konnten nicht gesichert werden."); return; }
+      rawSegs.splice(i, 1);
+      rebuild();
+    }
+  }
+  const saveSegsSoon = () => { if (!segSave) segSave = setTimeout(saveSegs, 1500); };
   // Die Leistungsverteilung wird erst gerechnet, wenn ein Segment wirklich ansteht (bei vielen Segmenten sonst zu träge)
   function replan() { for (const s of segs) s._pk = null; }
   function plan(seg, r, e) {
@@ -53,6 +85,8 @@
   const fmt = (s) => { s = Math.round(s); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
   function renderList() {
     const ul = $("seglist");
+    $("segDetails").firstElementChild.textContent = segs.length ? `Geladene Segmente anzeigen (${segs.length})` : "Noch kein Segment geladen";
+    if (!$("segDetails").open) return;          // die Liste wird erst gebaut, wenn sie aufgeklappt ist
     ul.innerHTML = "";
     if (!segs.length) { ul.innerHTML = '<li><div class="n"><small>Noch kein Segment geladen.</small></div></li>'; return; }
     const e = env(), r = rider();
@@ -65,7 +99,7 @@
       sm.textContent = `${(s.total / 1000).toFixed(2)} km · KOM ${fmt(s.kom)} · ca. ${Math.round(st.avg)} W nötig${rawSegs[i].auto ? " · automatisch" : ""}`;
       n.append(b, sm);
       const del = document.createElement("button"); del.textContent = "Löschen";
-      del.onclick = () => { rawSegs.splice(i, 1); store.set("kp_segs", rawSegs); rebuild(); };
+      del.onclick = () => { rawSegs.splice(i, 1); saveSegs(); rebuild(); };
       li.append(n, del); ul.append(li);
     });
   }
@@ -178,7 +212,7 @@
   }
   function putSeg(raw) {
     rawSegs = rawSegs.filter((s) => s.id !== raw.id).concat(raw);
-    store.set("kp_segs", rawSegs);
+    saveSegsSoon();
     rebuild();
   }
   async function loadSegments(ids, token) {
@@ -310,7 +344,7 @@
         const far = (s) => KP.haversine(p.lat, p.lon, s.pts[0][0], s.pts[0][1]);
         const drop = new Set(autos.sort((a, b) => far(b) - far(a)).slice(0, autos.length - AUTO_MAX));
         rawSegs = rawSegs.filter((s) => !drop.has(s));
-        store.set("kp_segs", rawSegs);
+        saveSegsSoon();
         rebuild();
       }
       A.msg = n ? `${n} KOM-Segment${n > 1 ? "e" : ""} aus Strava geladen` : found.size ? "KOMs in der Nähe sind geladen" : "Noch kein Segment in der Nähe bekannt. " + A.hint;
@@ -358,12 +392,15 @@
       accS = 0.7 * accS + 0.3 * acc;
       vPrev = vS;
     } else { vS = 0; vPrev = null; }
-    recStep(now, fresh);
-    if (autoDue()) autoRound();
-    komTick();
-    renderDash(now, fresh);
-    autoView();
-    for (const h of hooks) { try { h(now, fresh); } catch (e) {} }
+    // jeder Schritt für sich: ein Fehler in einem Teil hält die übrigen nicht an
+    safe("Aufzeichnung", () => recStep(now, fresh));
+    safe("KOM-Suche", () => { if (autoDue()) autoRound().catch((e) => { A.busy = false; A.pause = Date.now() + 60000; logErr("KOM-Suche", e); }); });
+    safe("KOM-Anzeige", komTick);
+    safe("Datenanzeige", () => renderDash(now, fresh));
+    safe("Ansichtswechsel", autoView);
+    for (const h of hooks) safe("Karte/Training", () => h(now, fresh));
+    if (curView === "setup") safe("Menü", renderMenu);
+    safe("Stromsparen", powerStep);
   }
 
   // Kenndaten eines Segments für die Vorschau (60 s zwischengespeichert, weil die Leistungsrechnung teuer ist)
@@ -538,10 +575,28 @@
       (err) => { $("status").textContent = err.code === 1 ? "Standort-Zugriff erlauben (Einstellungen → Safari)" : "Kein GPS-Signal"; },
       { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
   }
+  // Akku: Der Bildschirm bleibt nur an, solange es einen Grund gibt – Aufzeichnung, Navigation, Training,
+  // Probefahrt oder Bewegung in den letzten 3 Minuten. Sonst darf das Handy von selbst abdunkeln.
+  const awake = [() => rec.on, () => !!simTimer, () => Date.now() - movedAt < 180000];
+  let movedAt = Date.now(), locking = false;
+  const wantAwake = () => awake.some((f) => { try { return f(); } catch (e) { return false; } });
   async function keepAwake() {
-    try { if (navigator.wakeLock && !lock) { lock = await navigator.wakeLock.request("screen"); lock.addEventListener("release", () => (lock = null)); } } catch (e) {}
+    if (!navigator.wakeLock || lock || locking || document.visibilityState !== "visible" || !wantAwake()) return;
+    locking = true;
+    try { lock = await navigator.wakeLock.request("screen"); lock.addEventListener("release", () => (lock = null)); } catch (e) {}
+    locking = false;
   }
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") keepAwake(); });
+  function powerStep() {
+    if (vS > 1) movedAt = Date.now();
+    if (wantAwake()) keepAwake();
+    else if (lock) { const l = lock; lock = null; l.release().catch(() => {}); }
+  }
+  // Im Hintergrund ohne Aufzeichnung braucht es kein GPS
+  function stopGps() { if (watchId != null) { navigator.geolocation.clearWatch(watchId); watchId = null; } }
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") { movedAt = Date.now(); startGps(); keepAwake(); }
+    else if (!rec.on && !awake.slice(3).some((f) => f())) stopGps();
+  });
 
   // Sensoren über Bluetooth LE: Powermeter (Leistung + Trittfrequenz) und Pulsgurt.
   // 3-Sekunden-Mittel für die Leistung, automatische Neuverbindung.
@@ -597,7 +652,14 @@
   // ---------- Aufzeichnung ----------
   // Sample: [Unix-s, lat, lon, Höhe, Distanz m, m/s, Watt, Puls, Trittfrequenz]
   let rec = store.get("kp_rec", null) || { on: false, start: 0, samples: [], dist: 0, mov: 0, elev: 0, pSum: 0, pN: 0 };
-  rec.on = false;
+  // Lädt das iPhone die Seite mitten in der Fahrt neu, läuft die Aufzeichnung weiter (bis 30 min Lücke)
+  const recLastT = rec.samples.length ? rec.samples[rec.samples.length - 1][0] * 1000 : rec.start;
+  const resumed = !!rec.on && Date.now() - recLastT < 30 * 60000;
+  rec.on = resumed;
+  const saveRec = () => { if (!store.set("kp_rec", rec) && !saveRec.warned) { saveRec.warned = true; toast("Speicher voll – bitte Fahrt speichern oder exportieren."); } };
+  const flush = () => { if (rec.samples.length) saveRec(); if (segSave) saveSegs(); };
+  window.addEventListener("pagehide", flush);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flush(); });
   let recLast = null, altS = null, altRef = null, recTicks = 0;
   const live = (val, at, now) => (val != null && now - at < 5000 ? val : null);
   function recStep(now, fresh) {
@@ -618,7 +680,7 @@
       rec.samples.push([Math.round(now / 1000), +fix.lat.toFixed(6), +fix.lon.toFixed(6), fix.alt == null ? null : +fix.alt.toFixed(1),
         +rec.dist.toFixed(1), +vS.toFixed(2), p == null ? null : Math.round(p), h, c == null ? null : Math.round(c)]);
     }
-    if (++recTicks % 15 === 0) store.set("kp_rec", rec);
+    if (++recTicks % 15 === 0) saveRec();
   }
   function recToggle() {
     if (!rec.on && !rec.samples.length) rec.start = Date.now();
@@ -742,8 +804,28 @@
     curView = id;
     for (const v of document.querySelectorAll(".view")) v.classList.toggle("on", v.id === id);
     for (const b of document.querySelectorAll("#tabs button")) b.classList.toggle("on", b.dataset.v === id);
-    if (id === "setup") { fillForm(); renderList(); renderRecButtons(); renderAuto(); }
+    if (id === "setup") { fillForm(); renderList(); renderRecButtons(); renderAuto(); renderMenu(); }
     document.dispatchEvent(new CustomEvent("kp:view", { detail: id }));
+  }
+  // Kurzstatus je Menü-Abschnitt (zugeklappt sichtbar) und Diagnose
+  const put = (id, t) => { const el = $(id); if (el.textContent !== t) el.textContent = t; };
+  function renderMenu() {
+    const now = nowFn(), pm = blePower != null && now - bleAt < 5000, pulse = hr != null && Date.now() - hrAt < 5000;
+    put("secSensSum", `Powermeter ${pm ? "✓" : "–"} · Puls ${pulse ? "✓" : "–"}`);
+    const st = window.__strava && window.__strava.connected() ? window.__strava.state() : null;
+    put("secStravaSum", st ? "Verbunden" + (st.name ? " als " + st.name : "") : "Nicht verbunden");
+    put("secRideSum", rec.on ? "Aufzeichnung läuft" : rec.samples.length ? `${(rec.dist / 1000).toFixed(1).replace(".", ",")} km nicht gespeichert` : "Keine Aufzeichnung");
+    put("secKomSum", `${segs.length} geladen · live ${autoOn ? "an" : "aus"}`);
+    put("secRiderSum", `FTP ${cfg.ftp} W · ${cfg.weight} kg`);
+    put("secWindSum", cfg.mws !== "" && !isNaN(+cfg.mws) ? `manuell ${cfg.mws} m/s` : "automatisch");
+    put("secViewSum", store.get("kp_dark", false) ? "dunkel" : "wie das Handy");
+    put("secDiagSum", errLog.length ? `${errLog.length} Meldung${errLog.length > 1 ? "en" : ""}` : "Keine Fehler");
+    if ($("secDiag").open) {
+      let bytes = 0;
+      try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); bytes += k.length + (localStorage.getItem(k) || "").length; } } catch (e) {}
+      put("diagInfo", `Speicher: ${(bytes / 1048576).toFixed(2).replace(".", ",")} von etwa 5 MB belegt · ${segs.length} Segmente · ${rec.samples.length} Messpunkte · Offline-Start: ${navigator.serviceWorker && navigator.serviceWorker.controller ? "bereit" : "nicht aktiv"}`);
+      put("diagErr", errLog.length ? errLog.slice().reverse().map((x) => `${new Date(x.t).toLocaleString("de-DE")} · ${x.w}: ${x.m}${x.n ? ` (${x.n}×)` : ""}`).join("\n") : "Keine Fehler aufgezeichnet.");
+    }
   }
   const FIELDS = ["ftp", "weight", "bike", "cda", "crr", "margin", "wf", "mws", "mwd"];
   function fillForm() { FIELDS.forEach((f) => ($(f).value = cfg[f])); $("token").value = store.get("kp_token", ""); }
@@ -766,7 +848,15 @@
   $("discard").onclick = discardRide;
   $("load").onclick = () => { readForm(); onLoad(false); };
   $("loadStar").onclick = () => { readForm(); onLoad(true); };
+  const applyTheme = () => document.documentElement.classList.toggle("dark", !!store.get("kp_dark", false));
+  applyTheme();
+  $("dark").checked = !!store.get("kp_dark", false);
+  $("dark").onchange = () => { store.set("kp_dark", $("dark").checked); applyTheme(); renderMenu(); };
   $("stCheck").onclick = stravaCheck;
+  $("segDetails").addEventListener("toggle", renderList);
+  $("secDiag").addEventListener("toggle", renderMenu);
+  $("diagClear").onclick = () => { errLog = []; store.set("kp_err", errLog); renderMenu(); };
+  $("diagReload").onclick = () => { flush(); location.reload(); };
   $("autoKom").onchange = () => { autoOn = $("autoKom").checked; store.set("kp_auto", autoOn); A.at = 0; A.pause = 0; A.msg = ""; renderAuto(); };
   $("sim").onclick = () => { readForm(); startSim(); };
   if (navigator.bluetooth) { $("ble").onclick = connectBle; $("bleHr").onclick = connectHr;
@@ -780,6 +870,17 @@
   renderRecButtons();
   startGps(); keepAwake();
   timer = setInterval(tick, 1000);
-  window.__kp = { idx: () => idx, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
+  if (resumed) { renderRecButtons(); toast("Aufzeichnung läuft weiter."); }
+  if (!(window.__strava && window.__strava.connected()) && !store.get("kp_strava", {}).refresh) $("secStrava").open = true;
+  // Offline-Start und sofortiges Laden; eine neue Fassung meldet sich und wird nie mitten in der Aufzeichnung geladen
+  if ("serviceWorker" in navigator && /^https:|^http:\/\/(localhost|127\.)/.test(location.href)) {
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+    navigator.serviceWorker.addEventListener("message", (ev) => {
+      if (!ev.data || ev.data.type !== "update" || toast.updateShown) return;
+      toast.updateShown = true;
+      toast("Neue Version verfügbar – hier tippen zum Aktualisieren.", () => { flush(); location.reload(); });
+    });
+  }
+  window.__kp = { awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
     power: () => live(blePower, bleAt, nowFn()), store, show };
 })();

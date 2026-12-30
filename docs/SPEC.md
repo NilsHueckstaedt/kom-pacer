@@ -53,6 +53,9 @@ Jede Anforderung hat eine Nummer; die Tests in `web/tests/e2e.js` nennen die Num
 | N4 | Bildschirm bleibt während der Fahrt an |
 | N5 | Keine Skriptfehler im Betrieb |
 | N6 | Zugangsdaten bleiben auf dem Gerät (kein eigener Server) |
+| N7 | Startet sofort und auch ohne Internet (App-Dateien und Kartenkacheln liegen auf dem Gerät); eine neue Fassung meldet sich und wird nie mitten in der Aufzeichnung geladen |
+| N8 | Fehlertolerant: Ein Fehler in einem Teil hält Anzeige und Aufzeichnung nicht an und steht im Menü unter „Diagnose“; die Aufzeichnung übersteht ein Neuladen der Seite; voller Speicher führt nicht zum Absturz |
+| N9 | Akku schonen: Bildschirm bleibt nur an, solange gefahren, aufgezeichnet, navigiert oder trainiert wird; Karte bewegt sich nur bei Positionsänderung; GPS ruht im Hintergrund ohne Aufzeichnung; dunkles Design wählbar |
 
 ## 2. Design
 
@@ -127,4 +130,6 @@ nachgebildeten Bluetooth-Sensoren und nachgebildeten Diensten. Mit `--online` zu
 | F27 | von Hand gegen echtes Strava geprüft | – |
 | F32 | ja, mit nachgebildetem Strava | unterwegs mit echtem Strava (die Segmentsuche lehnt Strava für diesen Zugang ab; Limit 100 Abfragen je 15 min) |
 | N3, N5 | ja | – |
+| N7, N8 | ja | Offline-Start auf dem iPhone (Safari und Home-Bildschirm) |
+| N9 | nein (nur über die übrigen Tests abgesichert) | tatsächlicher Akkuverbrauch auf dem iPhone |
 | N1, N2, N4 | Sichtprüfung an Bildschirmfotos | am Lenker, in der Sonne, Akkulaufzeit |

@@ -59,13 +59,15 @@ async function offline(page, routeCoords) {
   });
 }
 async function newPage(browser, geo, init) {
-  const ctx = await browser.newContext({ ...devices["iPhone 14"], permissions: ["geolocation"], geolocation: { ...geo, accuracy: 5 } });
+  const ctx = await browser.newContext({ ...devices["iPhone 14"], serviceWorkers: "block", permissions: ["geolocation"], geolocation: { ...geo, accuracy: 5 } });
   const page = await ctx.newPage();
   page.errs = [];
   page.on("pageerror", (e) => page.errs.push(e.message));
   if (init) await page.addInitScript(init.fn, init.arg);
   return { ctx, page };
 }
+// Menü öffnen und alle Abschnitte aufklappen
+const menu = async (page) => { await page.click('#tabs button[data-v="setup"]'); await page.evaluate(() => document.querySelectorAll("#setup details").forEach((d) => { d.open = true; })); };
 const txt = (page, id) => page.textContent("#" + id);
 const num = async (page, id) => parseFloat((await txt(page, id)).replace(",", "."));
 
@@ -84,7 +86,7 @@ async function testBikeComputerAndKom(browser) {
   await page.addInitScript(`(${mockSensors})(410, 171)`);
   await offline(page, [[13, 52], [13.001, 52]]);
   await page.goto(URL);
-  await page.click('#tabs button[data-v="setup"]');
+  await menu(page);
   await page.click("#ble"); await page.click("#bleHr"); await page.waitForTimeout(400);
   check("F3", "Powermeter und Pulsgurt lassen sich verbinden", /Verbunden/.test(await txt(page, "bleHint")) && /Verbunden/.test(await txt(page, "hrHint")));
   await page.click('#tabs button[data-v="dash"]');
@@ -142,7 +144,7 @@ async function testKomSimulation(browser) {
     const { ctx, page } = await newPage(browser, { latitude: 52, longitude: 13 }, { fn: ([r, w]) => { localStorage.setItem("kp_segs", JSON.stringify([r])); localStorage.setItem("kp_cfg", JSON.stringify({ mws: w, mwd: "270" })); window.__simFast = true; }, arg: [raw, wind] });
     await offline(page, [[13, 52], [13.001, 52]]);
     await page.goto(URL);
-    await page.click('#tabs button[data-v="setup"]');
+    await menu(page);
     await page.click("#sim");
     await page.waitForFunction(() => window.__simDone, null, { timeout: 60000 });
     const r = await page.evaluate(() => ({ result: __kp.S.result, kom: __kp.S.seg.kom, big: target.textContent, status: document.getElementById("status").textContent }));
@@ -162,7 +164,7 @@ async function testNavigation(browser) {
   await page.addInitScript(`(${mockSensors})(245, 152)`);
   await offline(page, coords);
   await page.goto(URL);
-  await page.click('#tabs button[data-v="setup"]'); await page.click("#ble"); await page.click("#bleHr");
+  await menu(page); await page.click("#ble"); await page.click("#bleHr");
   await page.click('#tabs button[data-v="map-view"]');
   await page.waitForTimeout(1500);
   check("F11", "Karte wird angezeigt und auf die eigene Position zentriert", await page.evaluate(() => !!document.querySelector("#map .leaflet-tile") && !!document.querySelector(".me")));
@@ -317,7 +319,7 @@ async function testLiveKoms(browser) {
   await page.click('#tabs button[data-v="ride"]'); await page.waitForTimeout(1500);
   const fb = await page.evaluate(() => ({ n: __kp.segs().length, len: Math.round(__kp.segs().find((x) => /^Radbrücke/.test(x.name)).total), need: +kNeed.textContent, msg: __kp.auto().msg }));
   check("F32", "Ohne Höhenprofil von Strava: Segment kommt trotzdem (Verlauf aus Segmentdaten, Höhen aus Geländemodell)", fb.n === 2 && Math.abs(fb.len - Math.round(seg.total)) < 15 && fb.need > 300 && fb.need < 650 && elev === 2, `${fb.n} Segmente, ${fb.len} m, ${fb.need} W nötig`);
-  await page.click('#tabs button[data-v="setup"]'); await page.click("#stCheck");
+  await menu(page); await page.click("#stCheck");
   await page.waitForFunction(() => /Höhenprofil/.test(stCheckOut.textContent), null, { timeout: 10000 });
   const diag = await txt(page, "stCheckOut");
   check("F32", "„Strava-Verbindung prüfen“ zeigt je Abfrage Stravas Antwort", /Segmentsuche: 200 in Ordnung/.test(diag) && /KOM-Zeit: (57s|1:12)/.test(diag) && /Höhenprofil: 401 .*Authorization Error/.test(diag), diag.replace(/\n/g, " | "));
@@ -354,6 +356,57 @@ async function testLiveKoms(browser) {
   await ctx.close();
 }
 
+// Robustheit: Offline-Start, Fehler halten die Anzeige nicht an, Aufzeichnung übersteht ein Neuladen
+async function testRobust(browser) {
+  console.log("\nRobustheit: Offline-Start, Fehlertoleranz, Aufzeichnung nach Neuladen, voller Speicher");
+  // 1) Offline-Start über den Service Worker
+  let ctx = await browser.newContext({ ...devices["iPhone 14"], permissions: ["geolocation"], geolocation: { latitude: 52.4, longitude: 13.06, accuracy: 5 } });
+  let page = await ctx.newPage();
+  await ctx.route(/strava\.com|open-meteo|rainviewer|openstreetmap|photon|routing/, (r) => r.abort());
+  await page.goto(URL);
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload(); await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 10000 });
+  await page.waitForTimeout(800);
+  await ctx.setOffline(true);
+  let ok = false, t0 = Date.now();
+  try { await page.reload({ timeout: 10000 }); await page.waitForFunction(() => window.__kp && window.__nav && window.__train, null, { timeout: 5000 });
+    await page.click('#tabs button[data-v="map-view"]'); await page.waitForFunction(() => document.querySelectorAll("#map .leaflet-pane").length > 0, null, { timeout: 5000 }); ok = true; } catch (e) {}
+  check("N7", "App startet ohne Internet (Service Worker), auch die Karte lässt sich öffnen", ok, `${Date.now() - t0} ms bis zur Karte`);
+  await ctx.close();
+  // 2) Ein Fehler in einem Teil hält die übrigen nicht an und steht im Fehlerprotokoll
+  ({ ctx, page } = await newPage(browser, { latitude: 52.4, longitude: 13.06 }));
+  await offline(page, [[13, 52], [13.001, 52]]);
+  await page.goto(URL); await page.waitForTimeout(1500);
+  await page.evaluate(() => { __kp.hooks.unshift(() => { throw new Error("Testfehler"); }); });
+  await page.click("#recBtn"); await ctx.setGeolocation({ latitude: 52.4001, longitude: 13.06, accuracy: 5 }); await page.waitForTimeout(3200);
+  await menu(page); await page.waitForTimeout(1200);
+  const er = await page.evaluate(() => ({ n: __kp.rec().samples.length + (__kp.rec().on ? 1 : 0), clock: clock.textContent, sum: secDiagSum.textContent, log: diagErr.textContent, live: liveSpd.textContent }));
+  check("N8", "Fehler in einem Teil: Anzeige und Aufzeichnung laufen weiter, Fehler steht in der Diagnose", er.n > 0 && /\d\d:\d\d/.test(er.clock) && er.sum === "1 Meldung" && /Testfehler \(\d+×\)/.test(er.log) && page.errs.length === 0, `${er.sum}: ${er.log.split(" · ").pop()}`);
+  // 3) Aufzeichnung übersteht ein Neuladen der Seite
+  await page.click('#tabs button[data-v="dash"]');
+  for (let i = 0; i < 5; i++) { await ctx.setGeolocation({ latitude: 52.4002 + i * 0.0001, longitude: 13.06, accuracy: 5 }); await page.waitForTimeout(1000); }
+  const n0 = await page.evaluate(() => __kp.rec().samples.length);
+  await page.reload(); await page.waitForFunction(() => window.__kp, null, { timeout: 10000 });
+  for (let i = 0; i < 4; i++) { await ctx.setGeolocation({ latitude: 52.4008 + i * 0.0001, longitude: 13.06, accuracy: 5 }); await page.waitForTimeout(1000); }
+  const rs = await page.evaluate(() => ({ on: __kp.rec().on, n: __kp.rec().samples.length, btn: recBtn.textContent, toast: toast.textContent }));
+  check("N8", "Lädt das Handy die Seite mitten in der Fahrt neu, läuft die Aufzeichnung weiter (nichts verloren)", n0 >= 3 && rs.on && rs.n > n0 && rs.btn === "Pause", `${n0} → ${rs.n} Messpunkte · „${rs.toast}“`);
+  await ctx.close();
+  // 4) Voller Speicher: automatisch geladene Segmente weichen, von Hand geladene bleiben
+  const man = rawSeg("33088683"), auto = ["7761614", "9024640", "6405412"].map((id) => ({ ...rawSeg(id), auto: true }));
+  ({ ctx, page } = await newPage(browser, { latitude: 52.4, longitude: 13.06 }, { fn: (a) => {
+    localStorage.setItem("kp_segs", JSON.stringify(a));
+    const orig = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) { if (k === "kp_segs" && JSON.parse(v).length > 2) throw new DOMException("voll", "QuotaExceededError"); return orig.call(this, k, v); };
+  }, arg: [man, ...auto] }));
+  await offline(page, [[13, 52], [13.001, 52]]);
+  await page.goto(URL); await page.waitForTimeout(800);
+  await menu(page);
+  await page.click("#seglist li:last-child button"); await page.waitForTimeout(300);
+  const q = await page.evaluate(() => ({ mem: __kp.segs().map((x) => x.id), saved: JSON.parse(localStorage.getItem("kp_segs")).map((x) => x.id) }));
+  check("N8", "Voller Speicher: App läuft weiter, das von Hand geladene Segment bleibt erhalten", q.saved.length === 2 && q.saved.includes("33088683") && q.mem.length === 2 && page.errs.length === 0, `gesichert: ${q.saved.join(", ")}`);
+  await ctx.close();
+}
+
 async function testStrava(browser) {
   console.log("\nStrava: Anmeldung, Token-Erneuerung, Hochladen");
   const { ctx, page } = await newPage(browser, { latitude: 52.4, longitude: 13.06 });
@@ -379,7 +432,7 @@ async function testStrava(browser) {
   });
   await page.addInitScript(() => { window.__stFast = true; });
   await page.goto(URL);
-  await page.click('#tabs button[data-v="setup"]');
+  await menu(page);
   await page.fill("#stCid", "12345"); await page.fill("#stSecret", "geheim");
   await page.click("#stConnect");
   await page.waitForFunction(() => window.__strava && window.__strava.connected(), null, { timeout: 10000 });
@@ -418,7 +471,7 @@ async function testTraining(browser) {
   await page.addInitScript(`(${mockSensors})(300, 150)`);
   await offline(page, [[13, 52], [13.001, 52]]);
   await page.goto(URL);
-  await page.click('#tabs button[data-v="setup"]');
+  await menu(page);
   await page.click("#ble"); await page.click("#bleHr"); await page.waitForTimeout(2200); await page.fill("#ftp", "250"); await page.click('#tabs button[data-v="train"]');
   // Texteingabe
   await page.fill("#planText", "Schwelle kurz\n" + new Date().toISOString().slice(0, 10) + "\n10min 60%\n3x 4min 100% / 2min 50%\nrampe 5min 60-40%\n90s 320W\n5min frei");
@@ -485,7 +538,7 @@ let URL;
   fs.mkdirSync(SHOTS, { recursive: true });
   const browser = await chromium.launch();
   const only = process.argv.find((a) => a.startsWith("--only="));
-  const tests = { kom: testKomSimulation, rad: testBikeComputerAndKom, nav: testNavigation, live: testLiveKoms, strava: testStrava, plan: testTraining };
+  const tests = { kom: testKomSimulation, rad: testBikeComputerAndKom, nav: testNavigation, live: testLiveKoms, robust: testRobust, strava: testStrava, plan: testTraining };
   try {
     for (const [k, t] of Object.entries(tests)) if (!only || only === "--only=" + k) await t(browser);
     if (ONLINE) await testOnline(browser);

@@ -182,6 +182,23 @@
   .wk small { color:var(--dim); font-weight:600; font-size:14px; }
   .wk .go { border:none; background:var(--accent); color:var(--accent-fg); font-weight:800; font-size:16px; border-radius:16px; padding:12px 16px; font-family:inherit; }
   .wk .del { border:none; background:none; color:var(--dim); font-size:22px; padding:6px 4px 6px 10px; }
+  .wk.done { opacity:.6; }
+  .wk .why { margin:8px 0 0; color:var(--dim); font-size:14px; line-height:1.4; }
+  .wk.big b { white-space:normal; font-size:21px; }
+  .lbl2 { margin:14px 4px -4px; font-size:13px; font-weight:800; letter-spacing:.05em; text-transform:uppercase; color:var(--accent); }
+  h3.grp { margin:22px 4px 0; font-size:13px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--dim); }
+  h3.grp + .hint { margin-top:4px; }
+  h3.sub { margin:14px 2px 6px; font-size:14px; font-weight:800; color:var(--dim); }
+  h3.sub:first-of-type { margin-top:0; }
+  details.week { margin-top:8px; }
+  details.week > summary { list-style:none; cursor:pointer; display:flex; align-items:baseline; gap:8px; padding:12px 14px; border-radius:16px; background:var(--card); }
+  details.week > summary::-webkit-details-marker { display:none; }
+  details.week > summary b { font-size:16px; flex:0 0 auto; }
+  details.week > summary span { flex:1; min-width:0; text-align:right; color:var(--dim); font-size:13px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  details.week.cur > summary { box-shadow:inset 0 0 0 2px var(--accent); }
+  details.week .wk { margin-top:8px; }
+  #planMsg { font-size:14px; font-weight:600; margin:8px 4px 0; }
+  #planMsg:empty { display:none; }
   .prof { display:flex; align-items:flex-end; height:44px; gap:1px; margin-top:12px; }
   .prof i { display:block; min-width:1px; border-radius:3px 3px 0 0; }
   #wkName { font-size:19px; font-weight:700; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-height:26px; }
@@ -238,7 +255,7 @@
   #setup.on { display:block; }
   h1 { font-size:26px; margin:6px 4px 2px; }
   h2 { font-size:15px; margin:0 0 10px; font-weight:800; }
-  .sec { padding:16px; margin-top:12px; }
+  .sec { padding:16px; margin-top:8px; }
   details.sec > summary { display:flex; align-items:center; gap:10px; list-style:none; cursor:pointer; min-height:28px; }
   details.sec > summary::-webkit-details-marker, summary.sub::-webkit-details-marker { display:none; }
   details.sec > summary h2 { margin:0; flex:0 0 auto; font-size:17px; }
@@ -363,16 +380,35 @@
 <section id="train" class="view">
   <div id="planBox">
     <h1>Training</h1>
+    <div id="planMsg"></div>
+    <button class="btn primary" id="ftpSet" style="display:none"></button>
+    <div id="planNext"></div>
+
+    <div id="planHead">
+      <h3 class="grp">Dein Plan</h3>
+      <p class="hint" id="planInfo"></p>
+    </div>
+    <div id="planWeeks"></div>
+
+    <h3 class="grp" id="ownHead">Eigene Trainings</h3>
     <div id="planList"></div>
-    <div class="sec card">
-      <h2>Training hinzufügen</h2>
+
+    <h3 class="grp">Verwalten</h3>
+    <details class="sec card">
+      <summary><h2>Eigenes Training hinzufügen</h2></summary>
       <button class="btn primary" id="planFileBtn">Workout-Datei laden (.zwo)</button>
       <input type="file" id="planFile" accept=".zwo,.xml,text/xml" multiple style="display:none">
       <p class="hint">Oder hier eintippen – eine Zeile pro Abschnitt. Prozent beziehen sich auf deine FTP.</p>
-      <textarea class="f" id="planText" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Schwelle 4x8&#10;2026-12-31&#10;15min 55%&#10;4x 8min 100% / 4min 50%&#10;10min 50%"></textarea>
+      <textarea class="f" id="planText" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Schwelle 4x8&#10;2027-01-31&#10;15min 55%&#10;4x 8min 100% / 4min 50%&#10;10min 50%"></textarea>
       <button class="btn" id="planAdd">Training speichern</button>
-      <div id="planMsg" style="font-size:14px;font-weight:600;min-height:20px;margin-top:8px"></div>
-    </div>
+    </details>
+    <details class="sec card">
+      <summary><h2>Plan anpassen</h2></summary>
+      <p class="hint">Krank oder im Urlaub? Dann rutscht alles Offene eine Woche nach hinten. Die Wattvorgaben folgen deiner FTP im Menü unter „Fahrer &amp; Rad“.</p>
+      <button class="btn" id="tpShift">Plan um eine Woche verschieben</button>
+      <button class="btn" id="tpDrop">Plan entfernen</button>
+      <button class="btn primary" id="tpLoad">12-Wochen-Plan ab Januar laden</button>
+    </details>
   </div>
   <div id="wkBox">
     <div id="wkName"></div>
@@ -395,25 +431,35 @@
 <section id="setup" class="view">
   <h1>Menü</h1>
 
+  <h3 class="grp">Unterwegs</h3>
+  <details class="sec card" id="secRide">
+    <summary><h2>Aufzeichnung</h2><span class="sum" id="secRideSum"></span></summary>
+    <p class="hint" id="recInfo">Keine gespeicherte Fahrt.</p>
+    <button class="btn" id="export">Als Datei für Strava exportieren</button>
+    <button class="btn" id="discard">Aufzeichnung verwerfen</button>
+  </details>
   <details class="sec card" id="secSens">
     <summary><h2>Sensoren</h2><span class="sum" id="secSensSum"></span></summary>
+    <h3 class="sub">Leistung</h3>
     <button class="btn" id="ble">Powermeter verbinden</button>
     <p class="hint" id="bleHint"></p>
+    <h3 class="sub">Puls</h3>
     <button class="btn" id="bleHr">Pulsgurt verbinden</button>
     <p class="hint" id="hrHint"></p>
+    <h3 class="sub">Radar-Rücklicht</h3>
     <button class="btn" id="bleRadar">Radar-Rücklicht verbinden</button>
     <p class="hint" id="radarHint"></p>
-    <label class="switch" style="margin:10px 0 14px">Warnton, wenn sich ein Fahrzeug nähert <input type="checkbox" id="radarSnd"></label>
     <button class="btn" id="radarTest">Radar-Warnung ausprobieren</button>
   </details>
 
+  <h3 class="grp">Strava &amp; KOMs</h3>
   <details class="sec card" id="secStrava">
     <summary><h2>Strava</h2><span class="sum" id="secStravaSum"></span></summary>
     <p class="hint" id="stStatus">Nicht verbunden.</p>
     <div id="stForm">
       <div class="grid">
         <div><label for="stCid">Client-ID</label><input class="f" id="stCid" inputmode="numeric" autocomplete="off"></div>
-        <div><label for="stSecret">Client-Secret</label><input class="f" id="stSecret" type="password" autocomplete="off"></div>
+        <div><label for="stSecret">Clientschlüssel</label><input class="f" id="stSecret" type="password" autocomplete="off"></div>
       </div>
       <p class="hint">Beides steht auf strava.com/settings/api. Dort muss als „Autorisierungs-Callback-Domain“ die Adresse dieser App eingetragen sein: <b id="stDomain"></b></p>
       <button class="btn primary" id="stConnect">Mit Strava verbinden</button>
@@ -424,30 +470,23 @@
     <button class="btn" id="stCheck">Strava-Verbindung prüfen</button>
     <p class="hint" id="stCheckOut" style="white-space:pre-wrap; word-break:break-word"></p>
   </details>
-
-  <details class="sec card" id="secRide">
-    <summary><h2>Fahrt</h2><span class="sum" id="secRideSum"></span></summary>
-    <p class="hint" id="recInfo">Keine gespeicherte Fahrt.</p>
-    <button class="btn" id="export">Als Datei für Strava exportieren</button>
-    <button class="btn" id="discard">Aufzeichnung verwerfen</button>
-    <label class="switch" style="margin-top:14px">Abbiegehinweise ansagen <input type="checkbox" id="voice"></label>
-  </details>
-
   <details class="sec card" id="secKom">
     <summary><h2>KOM-Segmente</h2><span class="sum" id="secKomSum"></span></summary>
     <label class="switch">KOMs in der Nähe live aus Strava laden <input type="checkbox" id="autoKom"></label>
     <p class="hint" id="autoMsg"></p>
     <details id="segDetails"><summary class="sub">Geladene Segmente anzeigen</summary><ul id="seglist"></ul></details>
+    <details id="segManual"><summary class="sub">Segment von Hand hinzufügen</summary>
     <label for="segIds">Strava-Segment (Link oder Nummer)</label>
     <input class="f" id="segIds" placeholder="strava.com/segments/9024640" autocapitalize="off" autocorrect="off">
     <div id="tokenRow"><label for="token" style="margin-top:10px">Strava Zugriffs-Token (nur nötig, solange Strava oben nicht verbunden ist)</label>
     <input class="f" id="token" type="password" autocomplete="off" placeholder="von strava.com/settings/api"></div>
     <button class="btn primary" id="load">Segment laden</button>
     <button class="btn" id="loadStar">Alle Stern-Segmente laden</button>
+    </details>
     <div id="msg"></div>
-    <button class="btn" id="sim">Probefahrt simulieren</button>
   </details>
 
+  <h3 class="grp">Einstellungen</h3>
   <details class="sec card" id="secRider">
     <summary><h2>Fahrer &amp; Rad</h2><span class="sum" id="secRiderSum"></span></summary>
     <p class="hint" id="pcInfo"></p>
@@ -462,7 +501,6 @@
       <div><label for="wf">Windfaktor</label><input class="f" id="wf" inputmode="decimal"></div>
     </div>
   </details>
-
   <details class="sec card" id="secWind">
     <summary><h2>Wind</h2><span class="sum" id="secWindSum"></span></summary>
     <p class="hint">Kommt automatisch aus dem Wetterdienst. Nur ausfüllen, wenn du ihn selbst vorgeben willst.</p>
@@ -471,18 +509,21 @@
       <div><label for="mwd">kommt aus (Grad)</label><input class="f" id="mwd" inputmode="decimal"></div>
     </div>
   </details>
-
   <details class="sec card" id="secView">
-    <summary><h2>Anzeige &amp; Akku</h2><span class="sum" id="secViewSum"></span></summary>
+    <summary><h2>Anzeige, Ton &amp; Akku</h2><span class="sum" id="secViewSum"></span></summary>
     <label class="switch">Dunkles Design <input type="checkbox" id="dark"></label>
+    <label class="switch" style="margin-top:12px">Abbiegehinweise und Training ansagen <input type="checkbox" id="voice"></label>
+    <label class="switch" style="margin-top:12px">Warnton, wenn sich ein Fahrzeug nähert <input type="checkbox" id="radarSnd"></label>
     <p class="hint">Schwarzer Hintergrund spart bei iPhones mit OLED-Display spürbar Strom. In praller Sonne ist das helle Design besser lesbar.</p>
     <p class="hint">Der Bildschirm bleibt nur an, solange du fährst, aufzeichnest, navigierst oder ein Training läuft. Stehst du länger als drei Minuten ohne Aufzeichnung, darf das Handy wieder abdunkeln.</p>
   </details>
 
+  <h3 class="grp">Hilfe</h3>
   <details class="sec card" id="secDiag">
-    <summary><h2>Diagnose</h2><span class="sum" id="secDiagSum"></span></summary>
+    <summary><h2>Diagnose &amp; Test</h2><span class="sum" id="secDiagSum"></span></summary>
     <p class="hint" id="diagInfo"></p>
     <p class="hint" id="diagErr" style="white-space:pre-wrap; word-break:break-word"></p>
+    <button class="btn" id="sim">Probefahrt simulieren</button>
     <button class="btn" id="diagClear">Fehlerprotokoll leeren</button>
     <button class="btn" id="diagReload">App neu laden</button>
   </details>

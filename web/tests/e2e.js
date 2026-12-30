@@ -570,6 +570,26 @@ async function testTraining(browser) {
   await page.goto(URL);
   await menu(page);
   await page.click("#ble"); await page.click("#bleHr"); await page.waitForTimeout(2200); await page.fill("#ftp", "250"); await page.click('#tabs button[data-v="train"]');
+  // Eingebauter 12-Wochen-Plan
+  const tp = await page.evaluate(() => { const t = __train.tp(), d0 = new Date(t[0].date + "T12:00"), tot = (w) => w.steps.reduce((a, x) => a + x.dur, 0);
+    const wkH = []; for (let k = 1; k <= 12; k++) wkH.push(Math.round(t.filter((w) => w.wk === k && !w.opt).reduce((a, w) => a + tot(w), 0) / 360) / 10);
+    return { n: t.length, kinds: new Set(t.map((w) => w.name)).size, dow: d0.getDay(), month: d0.getMonth(), dom: d0.getDate(), wkH, why: t.every((w) => w.why && w.steps.length && tot(w) >= 2700),
+      max: Math.max(...t.flatMap((w) => w.steps.filter((x) => !x.free).map((x) => x.b))), weeks: document.querySelectorAll("#planWeeks details.week").length, open: document.querySelectorAll("#planWeeks details[open] .wk").length,
+      next: planNext.textContent, info: planInfo.textContent, thr: __train.watts(t.find((w) => w.name === "Schwelle 4×8").steps[10], 0) }; });
+  check("F36", "12-Wochen-Plan ab dem ersten Dienstag im Januar: 46 Einheiten, über 20 verschiedene, jede mit Begründung", tp.n === 46 && tp.kinds >= 20 && tp.dow === 2 && tp.month === 0 && tp.dom <= 8 && tp.why && tp.max === 1.5, `${tp.n} Einheiten, ${tp.kinds} Arten, Start ${tp.dom}.1.`);
+  check("F36", "Belastung steigt je Block und fällt in jeder vierten Woche (Erholung)", tp.wkH[1] > tp.wkH[0] && tp.wkH[2] > tp.wkH[1] && tp.wkH[3] < tp.wkH[2] && tp.wkH[7] < tp.wkH[6] && tp.wkH[11] < tp.wkH[10] && Math.max(...tp.wkH) <= 6, tp.wkH.join(" · ") + " h");
+  check("F36", "Trainings-Reiter: nächste Einheit oben, Plan nach Wochen gegliedert, Watt aus der FTP (Schwelle = 250 W)", tp.weeks === 12 && tp.open >= 3 && /Als Nächstes|Heute dran|Morgen dran/.test(tp.next) && /Trittfrequenz/.test(tp.next) && /FTP 250 W/.test(tp.info) && tp.thr === 250, tp.info);
+  await page.screenshot({ path: path.join(SHOTS, "training-plan.png") });
+  // FTP-Test im Zeitraffer: 20 min frei bei 300 W → Vorschlag 285 W
+  await page.evaluate(() => { window.__wkSpeed = 900; __train.start(__train.tp().find((w) => w.name === "FTP-Test").id); });
+  await page.waitForFunction(() => !__train.run(), null, { timeout: 20000 }).catch(() => {});
+  const ft = await page.evaluate(() => ({ msg: planMsg.textContent, btn: ftpSet.style.display !== "none" && ftpSet.textContent, done: !!__train.tp().find((w) => w.name === "FTP-Test").done }));
+  await page.click("#ftpSet").catch(() => {});
+  check("F36", "FTP-Test schlägt 95 % des 20-Minuten-Schnitts als neue FTP vor und übernimmt sie auf Knopfdruck", ft.done && /neue FTP 285 W/.test(ft.msg) && ft.btn === "FTP auf 285 W setzen" && await page.evaluate(() => +__kp.cfg().ftp === 285 && /FTP 285 W/.test(planInfo.textContent)), ft.msg);
+  await page.evaluate(() => { window.__wkSpeed = 1; if (__kp.rec().on) __kp.recToggle(); __kp.discardRide && 0; ftp.value = 250; ftp.dispatchEvent(new Event("change")); document.querySelectorAll("#train details.sec").forEach((d) => { d.open = true; }); });
+  const d1 = await page.evaluate(() => __train.tp()[5].date); page.once("dialog", (d) => d.accept());
+  await page.click("#tpShift");
+  check("F36", "Plan lässt sich um eine Woche verschieben; Erledigtes bleibt stehen", await page.evaluate((d1) => { const t = __train.tp(), a = new Date(d1 + "T12:00"); a.setDate(a.getDate() + 7); return new Date(t[5].date + "T12:00").getTime() === a.getTime() && !!t.find((w) => w.done); }, d1));
   // Texteingabe
   await page.fill("#planText", "Schwelle kurz\n" + new Date().toISOString().slice(0, 10) + "\n10min 60%\n3x 4min 100% / 2min 50%\nrampe 5min 60-40%\n90s 320W\n5min frei");
   await page.click("#planAdd");

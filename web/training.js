@@ -2,7 +2,76 @@
 (function () {
   const kp = window.__kp, $ = (id) => document.getElementById(id);
   let plan = kp.store.get("kp_plan", []);   // [{id, name, date:"YYYY-MM-DD"|null, done, steps:[{dur, a, b, ramp, free, abs}]}]
-  const save = () => kp.store.set("kp_plan", plan);
+  const save = () => { kp.store.set("kp_plan", plan); kp.store.set("kp_tp", tp); };
+  const iso = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  const day = (s) => new Date(s + "T12:00");
+
+  // ---------- Eingebauter Trainingsplan: 12 Wochen ab dem ersten Montag im Januar ----------
+  // Aufbau: 3 Blöcke à 4 Wochen (3 Wochen steigern, 1 Woche erholen). Dienstag und Donnerstag je eine gezielte Einheit
+  // von rund einer Stunde, Samstag die lange Ausfahrt, Sonntag freiwillig locker. Alle Vorgaben in Prozent der FTP.
+  const st = (min, a, b, n) => ({ dur: Math.round(min * 60), a: a / 100, b: (b == null ? a : b) / 100, n });
+  const rp = (min, a, b) => ({ dur: Math.round(min * 60), a: a / 100, b: b / 100, ramp: true });
+  const fr = (min, n, test) => ({ dur: Math.round(min * 60), free: true, n, test });
+  const rpt = (k, ...steps) => { const o = []; for (let i = 0; i < k; i++) o.push(...steps.map((x) => Object.assign({}, x))); return o; };
+  const WU = () => [rp(12, 45, 75)], WU2 = () => [rp(10, 45, 75), ...rpt(3, st(1, 105), st(1, 50)), st(3, 55)], CD = (m) => [rp(m || 8, 60, 40)];
+  const ga = (min) => [rp(10, 45, 65), st(min - 18, 60, 70, "ruhig und gleichmäßig, Nase atmen geht noch"), ...CD(8)];
+  const LIB = {
+    test: ["FTP-Test", "Standortbestimmung: 20 Minuten so hart wie gleichmäßig möglich. 95 % des Schnitts sind deine neue FTP – danach richten sich alle Einheiten.",
+      [...WU2(), st(5, 60), fr(20, "alles geben, aber gleichmäßig – nicht zu schnell starten", true), ...CD(12)]],
+    rec: ["Lockere Runde", "Erholung: Beine bewegen, nichts fordern. Lieber zu langsam als zu schnell.", [st(45, 50, 58, "ganz locker")]],
+    cad: ["Trittfrequenz", "Du fährst meist um 70 Umdrehungen. Höhere Frequenz schont die Muskeln und macht dich im Antritt schneller.",
+      [...WU(), ...rpt(6, st(3, 72, 78, "leichter Gang, 95–105 Umdrehungen"), st(2, 55, 55, "locker, normale Frequenz")), st(15, 62, 68), ...CD()]],
+    ga120: ["Grundlage 2:00 h", "Lange ruhige Fahrt: baut die Ausdauer, auf der alles andere aufsetzt.", ga(120)],
+    ga150: ["Grundlage 2:30 h", "Lange ruhige Fahrt: baut die Ausdauer, auf der alles andere aufsetzt.", ga(150)],
+    ga180: ["Grundlage 3:00 h", "Die längste Fahrt der Woche. Gleichmäßig bleiben, unterwegs essen und trinken.", ga(180)],
+    ga90: ["Grundlage 1:30 h", "Ruhige Ausdauer zum Wochenausklang.", ga(90)],
+    ss1: ["Sweet Spot 3×10", "Knapp unter der Schwelle: viel Trainingsreiz bei überschaubarer Ermüdung. Hebt die FTP.", [...WU(), ...rpt(3, st(10, 88, 92), st(5, 50)), ...CD()]],
+    ss2: ["Sweet Spot 3×12", "Wie letzte Woche, zwei Minuten länger je Block.", [...WU(), ...rpt(3, st(12, 88, 92), st(5, 50)), ...CD()]],
+    ss3: ["Sweet Spot 2×20", "Zwei lange Blöcke knapp unter der Schwelle – übt das gleichmäßige Durchziehen.", [...WU(), ...rpt(2, st(20, 88, 92), st(8, 50)), ...CD()]],
+    thr1: ["Schwelle 4×8", "An der FTP fahren: genau die Leistung, die längere Segmente entscheidet.", [...WU2(), ...rpt(4, st(8, 100), st(4, 50)), ...CD()]],
+    thr2: ["Schwelle 3×12", "Längere Blöcke an der Schwelle.", [...WU2(), ...rpt(3, st(12, 98), st(5, 50)), ...CD()]],
+    thr3: ["Schwelle 2×20", "Der Klassiker: zweimal 20 Minuten knapp unter der FTP.", [...WU2(), ...rpt(2, st(20, 95), st(8, 50)), ...CD()]],
+    vo1: ["VO2max 5×3", "Kurze, harte Intervalle über der Schwelle: vergrößert den Motor für Segmente von 3 bis 6 Minuten.", [...WU2(), ...rpt(5, st(3, 115), st(3, 50)), ...CD()]],
+    vo2: ["VO2max 5×4", "Eine Minute länger je Intervall. Die letzten beiden sollen weh tun.", [...WU2(), ...rpt(5, st(4, 112), st(4, 50)), ...CD()]],
+    vo3: ["VO2max 6×4", "Die härteste Einheit des Plans. Ausgeruht angehen.", [...WU2(), ...rpt(6, st(4, 112), st(4, 50)), ...CD()]],
+    vo4: ["30/30-Intervalle", "30 Sekunden hart, 30 Sekunden locker: viel Zeit bei hoher Sauerstoffaufnahme, übt schnelles Erholen.",
+      [...WU2(), ...rpt(3, ...rpt(8, st(0.5, 130), st(0.5, 50)), st(5, 50)), ...CD()]],
+    an1: ["KOM-Kraft 6×1 min", "Eine Minute voll: genau die Dauer vieler kurzer Segmente. Lange Pausen, damit jede Wiederholung sitzt.", [...WU2(), ...rpt(6, st(1, 150), st(4, 50)), ...CD(10)]],
+    an2: ["KOM-Kraft 8×1 min", "Zwei Wiederholungen mehr. Wenn die Leistung einbricht, lieber aufhören als schlecht weiterfahren.", [...WU2(), ...rpt(8, st(1, 150), st(4, 50)), ...CD(10)]],
+    spr: ["Sprints 8×15 s", "Kurze Antritte aus ruhiger Fahrt: Spitzenleistung für den Anfang und das Ende eines Segments.",
+      [...WU(), ...rpt(8, fr(0.25, "Sprint! Voll antreten"), st(4.75, 55, 62, "locker rollen")), st(10, 62, 68), ...CD()]],
+    gaspr: ["Grundlage 2:30 h mit Antritten", "Lange Fahrt, dazwischen sechs kurze Antritte – so bleibt die Spritzigkeit auch müde erhalten.",
+      [rp(10, 45, 65), st(30, 60, 70), ...rpt(6, fr(0.25, "Sprint! Voll antreten"), st(9.75, 60, 70)), st(42, 60, 70), ...CD(8)]],
+    kom: ["KOM-Probe", "Wie ein Segment-Tag: zwei lange und vier kurze Angriffe mit voller Erholung dazwischen.",
+      [...WU2(), ...rpt(2, st(5, 110), st(6, 50)), ...rpt(4, st(1, 150), st(4, 50)), st(10, 60, 68), ...CD()]],
+    hunt: ["KOM-Jagd", "Freie Ausfahrt: Such dir auf der Karte zwei oder drei machbare KOMs und greif sie ausgeruht an. Dazwischen locker.",
+      [rp(15, 45, 70), fr(90, "frei – KOMs angreifen, dazwischen locker"), ...CD(10)]],
+  };
+  const PHASES = ["Grundlage", "Aufbau", "KOM-Schärfe"];
+  // je Woche: Dienstag, Donnerstag, Samstag, Sonntag (freiwillig)
+  const WEEKS = [["cad", "test", "ga120", "rec"], ["ss1", "cad", "ga150", "rec"], ["ss2", "spr", "ga180", "rec"], ["rec", "ss1", "ga120", null],
+    ["thr1", "ss3", "ga150", "rec"], ["vo1", "thr2", "ga180", "rec"], ["vo2", "thr3", "ga180", "rec"], ["rec", "test", "ga120", null],
+    ["vo3", "an1", "ga150", "rec"], ["vo4", "an2", "gaspr", "ga90"], ["vo3", "kom", "hunt", "rec"], ["rec", "spr", "test", "hunt"]];
+  function planStart() {     // erster Montag im Januar; ab Juli zählt schon der nächste Winter
+    const now = new Date(), d = new Date(now.getFullYear() + (now.getMonth() >= 6 ? 1 : 0), 0, 1, 12);
+    while (d.getDay() !== 1) d.setDate(d.getDate() + 1);
+    return d;
+  }
+  function buildPlan(start) {
+    const out = [], off = [1, 3, 5, 6];
+    WEEKS.forEach((wk, i) => wk.forEach((key, j) => {
+      if (!key) return;
+      const d = new Date(start); d.setDate(d.getDate() + i * 7 + off[j]);
+      const [name, why, steps] = LIB[key];
+      out.push({ id: `p${i + 1}-${j}`, name, why, date: iso(d), wk: i + 1, opt: j === 3, steps: steps.map((x) => Object.assign({}, x)) });
+    }));
+    return out;
+  }
+  const TPV = 1;
+  let tp = kp.store.get("kp_tp", null);
+  if (!Array.isArray(tp) && kp.store.get("kp_tpv", 0) !== TPV) { tp = buildPlan(planStart()); kp.store.set("kp_tp", tp); kp.store.set("kp_tpv", TPV); }
+  if (!Array.isArray(tp)) tp = [];
+  const find = (id) => plan.find((w) => w.id === id) || tp.find((w) => w.id === id);
   const ftp = () => +kp.cfg().ftp || 250;
   const today = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
   const mmss = (s) => { s = Math.max(0, Math.ceil(s)); return (s >= 3600 ? Math.floor(s / 3600) + ":" + String(Math.floor(s / 60) % 60).padStart(2, "0") : Math.floor(s / 60)) + ":" + String(s % 60).padStart(2, "0"); };
@@ -91,40 +160,82 @@
     }
     return box;
   }
+  function card(w, td, big) {
+    const c = document.createElement("div"); c.className = "wk card" + (w.date === td && !w.done ? " today" : "") + (w.done ? " done" : "") + (big ? " big" : "");
+    const top = document.createElement("div"); top.className = "top";
+    const n = document.createElement("div"); n.className = "n";
+    const b = document.createElement("b"); b.textContent = w.name;
+    const sm = document.createElement("small");
+    const missed = !w.done && w.date && w.date < td;
+    const when = w.done ? "Erledigt ✓" : w.date === td ? "Heute" : w.date ? day(w.date).toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "numeric" }) + (missed ? " · offen" : "") : "Ohne Datum";
+    sm.textContent = `${when} · ${total(w) >= 3600 ? hrs(total(w)) : Math.round(total(w) / 60) + " min"}` + (w.opt ? " · freiwillig" : "") + (w.result ? ` · Ø ${w.result.avg} W (Ziel ${w.result.target} W)` : "");
+    n.append(b, sm);
+    const go = document.createElement("button"); go.className = "go"; go.textContent = w.done ? "Nochmal" : "Starten"; go.onclick = () => start(w.id);
+    top.append(n, go);
+    if (!w.wk) { const del = document.createElement("button"); del.className = "del"; del.textContent = "×"; del.setAttribute("aria-label", "Training löschen");
+      del.onclick = () => { plan = plan.filter((x) => x.id !== w.id); save(); renderList(); }; top.append(del); }
+    c.append(top);
+    if (w.why && !big) { n.onclick = () => { const o = c.querySelector(".why"); if (o) o.remove(); else { const y = document.createElement("p"); y.className = "why"; y.textContent = w.why; top.after(y); } }; }
+    if (w.why && big) { const y = document.createElement("p"); y.className = "why"; y.textContent = w.why; c.append(y); }
+    c.append(profile(w));
+    return c;
+  }
+  const hrs = (sec) => Math.floor(sec / 3600) + ":" + String(Math.round(sec % 3600 / 60)).padStart(2, "0") + " h";
+  let openWk = null;
   function renderList() {
-    const box = $("planList"), td = today();
-    box.innerHTML = "";
-    const order = plan.slice().sort((x, y) => (!!x.done - !!y.done) || (x.date || "9999").localeCompare(y.date || "9999"));
-    if (!order.length) { const p = document.createElement("p"); p.className = "hint"; p.textContent = "Noch kein Training gespeichert. Füge unten dein erstes Workout hinzu."; box.append(p); }
-    for (const w of order) {
-      const card = document.createElement("div"); card.className = "wk card" + (w.date === td && !w.done ? " today" : "");
-      const top = document.createElement("div"); top.className = "top";
-      const n = document.createElement("div"); n.className = "n";
-      const b = document.createElement("b"); b.textContent = w.name;
-      const sm = document.createElement("small");
-      const when = w.done ? "Erledigt ✓" : w.date === td ? "Heute" : w.date ? new Date(w.date + "T12:00").toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "numeric" }) : "Ohne Datum";
-      sm.textContent = `${when} · ${Math.round(total(w) / 60)} min` + (w.result ? ` · Ø ${w.result.avg} W (Ziel ${w.result.target} W)` : "");
-      n.append(b, sm);
-      const go = document.createElement("button"); go.className = "go"; go.textContent = "Starten"; go.onclick = () => start(w.id);
-      const del = document.createElement("button"); del.className = "del"; del.textContent = "×"; del.setAttribute("aria-label", "Training löschen");
-      del.onclick = () => { plan = plan.filter((x) => x.id !== w.id); save(); renderList(); };
-      top.append(n, go, del);
-      card.append(top, profile(w));
-      box.append(card);
+    const td = today();
+    // 1) Was steht an?
+    const nextBox = $("planNext"); nextBox.innerHTML = "";
+    const todo = tp.concat(plan).filter((w) => !w.done && w.date && w.date >= td).sort((x, y) => x.date.localeCompare(y.date))[0];
+    if (todo) {
+      const h = document.createElement("div"); h.className = "lbl2";
+      const days = Math.round((day(todo.date) - day(td)) / 86400000);
+      h.textContent = days === 0 ? "Heute dran" : days === 1 ? "Morgen dran" : `Als Nächstes · in ${days} Tagen`;
+      nextBox.append(h, card(todo, td, true));
     }
+    // 2) Der Plan, Woche für Woche
+    const box = $("planWeeks"); box.innerHTML = "";
+    $("planHead").style.display = tp.length ? "" : "none";
+    if (tp.length) {
+      const first = tp.reduce((a, w) => (w.date < a ? w.date : a), tp[0].date), mon = day(first); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7));
+      const curWk = Math.floor((day(td) - mon) / (7 * 86400000)) + 1, nWk = Math.max(...tp.map((w) => w.wk)), done = tp.filter((w) => w.done).length;
+      $("planInfo").textContent = (curWk < 1 ? `Startet am ${mon.toLocaleDateString("de-DE", { day: "numeric", month: "long" })}` : curWk > nWk ? "Plan abgeschlossen" : `Woche ${curWk} von ${nWk} · ${PHASES[Math.floor((curWk - 1) / 4)]}`)
+        + ` · ${done} von ${tp.length} Einheiten erledigt · berechnet mit FTP ${ftp()} W`;
+      const show = openWk || Math.min(nWk, Math.max(1, curWk));
+      for (let k = 1; k <= nWk; k++) {
+        const ws = tp.filter((w) => w.wk === k); if (!ws.length) continue;
+        const a = new Date(mon); a.setDate(a.getDate() + (k - 1) * 7); const b = new Date(a); b.setDate(b.getDate() + 6);
+        const d = document.createElement("details"); d.className = "week" + (k === curWk ? " cur" : ""); d.open = k === show;
+        const sum = document.createElement("summary");
+        const t = document.createElement("b"); t.textContent = `Woche ${k}` + (k % 4 === 0 ? " · Erholung" : "");
+        const m = document.createElement("span");
+        m.textContent = `${a.getDate()}.${a.getMonth() + 1}.–${b.getDate()}.${b.getMonth() + 1}. · ${PHASES[Math.floor((k - 1) / 4)]} · ${hrs(ws.filter((w) => !w.opt).reduce((x, w) => x + total(w), 0))} · ${ws.filter((w) => w.done).length}/${ws.length} ✓`;
+        sum.append(t, m); d.append(sum);
+        d.addEventListener("toggle", () => { if (d.open) { openWk = k; if (!d.dataset.f) { d.dataset.f = 1; ws.forEach((w) => d.append(card(w, td))); } } });
+        if (d.open) { d.dataset.f = 1; ws.forEach((w) => d.append(card(w, td))); }
+        box.append(d);
+      }
+    }
+    // 3) Eigene Trainings
+    const own = $("planList"); own.innerHTML = "";
+    const order = plan.slice().sort((x, y) => (!!x.done - !!y.done) || (x.date || "9999").localeCompare(y.date || "9999"));
+    $("ownHead").style.display = order.length ? "" : "none";
+    for (const w of order) own.append(card(w, td));
+    $("tpShift").style.display = $("tpDrop").style.display = tp.length ? "" : "none";
+    $("tpLoad").style.display = tp.length ? "none" : "";
   }
 
   // ---------- Workout fahren ----------
   let run = kp.store.get("kp_run", null);   // {id, i, t, paused, sum, n, tsum}
   let last = 0;
-  const cur = () => (run ? plan.find((w) => w.id === run.id) : null);
+  const cur = () => (run ? find(run.id) : null);
   function speak(t) {
     if (!kp.store.get("kp_voice", true) || !window.speechSynthesis) return;
     try { const u = new SpeechSynthesisUtterance(t); u.lang = "de-DE"; speechSynthesis.speak(u); } catch (e) {}
   }
-  const announce = (s) => speak(s.free ? `${mmss(s.dur)} frei fahren` : `${Math.round(s.dur / 60) || 1} ${s.dur < 90 ? "Minute" : "Minuten"} mit ${watts(s, 0)} Watt`);
+  const announce = (s) => speak(s.free ? (s.n ? s.n.replace(/ –.*/, "") + ", " + (s.dur < 60 ? s.dur + " Sekunden" : Math.round(s.dur / 60) + " Minuten") : `${mmss(s.dur)} frei fahren`) : s.dur < 60 ? `${s.dur} Sekunden mit ${watts(s, 0)} Watt` : `${Math.round(s.dur / 60) || 1} ${s.dur < 90 ? "Minute" : "Minuten"} mit ${watts(s, 0)} Watt`);
   function start(id) {
-    const w = plan.find((x) => x.id === id);
+    const w = find(id);
     if (!w) return;
     run = { id, i: 0, t: 0, paused: false, sum: 0, n: 0, tsum: 0 };
     last = Date.now();
@@ -141,9 +252,15 @@
       if (run.n) w.result = { avg: Math.round(run.sum / run.n), target: Math.round(run.tsum / run.n) };
       save(); speak("Training geschafft");
     }
+    const test = completed && run.tn >= 600 ? Math.round(0.95 * run.ts / run.tn) : 0;
     run = null; kp.store.set("kp_run", null);
     render(); renderList();
     if (w && completed) msg(`„${w.name}“ erledigt.` + (w.result ? ` Ø ${w.result.avg} W bei Ziel ${w.result.target} W.` : ""), "ok");
+    const fb = $("ftpSet");
+    if (test > 80 && test < 600) { msg(`FTP-Test geschafft: Ø ${Math.round(test / 0.95)} W über 20 Minuten → neue FTP ${test} W (bisher ${ftp()} W).`, "ok");
+      fb.style.display = ""; fb.textContent = `FTP auf ${test} W setzen`;
+      fb.onclick = () => { $("ftp").value = test; $("ftp").dispatchEvent(new Event("change")); fb.style.display = "none"; msg(`FTP ist jetzt ${test} W. Alle Einheiten rechnen damit.`, "ok"); renderList(); }; }
+    else fb.style.display = "none";
   }
   function next() {
     const w = cur();
@@ -162,6 +279,7 @@
       run.t += dt;
       const s = w.steps[run.i], tg = watts(s, run.t), p = kp.power();
       if (tg != null && p != null) { run.sum += p; run.tsum += tg; run.n++; }
+      if (s.test && p != null) { run.ts = (run.ts || 0) + p * dt; run.tn = (run.tn || 0) + dt; }
       while (run && run.t >= w.steps[run.i].dur) { const over = run.t - w.steps[run.i].dur; if (!next()) return; run.t = over; }
       kp.store.set("kp_run", run);
     }
@@ -174,7 +292,7 @@
     const s = w.steps[run.i], tg = watts(s, run.t), p = kp.power(), nx = w.steps[run.i + 1];
     $("wkName").textContent = w.name;
     $("wkTarget").textContent = tg == null ? "frei" : tg;
-    $("wkStep").textContent = (run.paused ? "Pausiert · " : "") + `Abschnitt ${run.i + 1} von ${w.steps.length}`;
+    $("wkStep").textContent = (run.paused ? "Pausiert · " : "") + `Abschnitt ${run.i + 1} von ${w.steps.length}` + (s.n ? " · " + s.n : "");
     $("wkIst").textContent = p == null ? "–" : Math.round(p);
     $("wkLeft").textContent = mmss(s.dur - run.t);
     $("wkTotal").textContent = mmss(w.steps.slice(run.i).reduce((a, x) => a + x.dur, 0) - run.t);
@@ -200,6 +318,9 @@
     add(w); $("planText").value = "";
     msg(`„${w.name}“ gespeichert (${Math.round(total(w) / 60)} min).`, "ok");
   };
+  $("tpShift").onclick = () => { for (const w of tp) if (!w.done) { const d = day(w.date); d.setDate(d.getDate() + 7); w.date = iso(d); } save(); openWk = null; renderList(); msg("Alle offenen Einheiten um eine Woche verschoben.", "ok"); };
+  $("tpDrop").onclick = () => { if (!confirm("Den Trainingsplan wirklich entfernen? Eigene Trainings bleiben.")) return; tp = []; kp.store.set("kp_tpv", TPV); save(); renderList(); };
+  $("tpLoad").onclick = () => { tp = buildPlan(planStart()); save(); openWk = null; renderList(); msg("Trainingsplan geladen.", "ok"); };
   $("wkPause").onclick = () => { run.paused = !run.paused; render(); };
   $("wkSkip").onclick = () => { if (next()) render(); };
   $("wkStop").onclick = () => finish(false);
@@ -207,8 +328,9 @@
   kp.hooks.push(tick);
   last = Date.now();
   if (run && !cur()) run = null;
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && $("train").classList.contains("on")) renderList(); });
   if (run) run.paused = true;       // nach Neuladen: pausiert fortsetzen
   renderList(); render();
   kp.awake.push(() => !!run && !run.paused);
-  window.__train = { parseText, parseZwo, add, start, plan: () => plan, run: () => run, watts };
+  window.__train = { parseText, parseZwo, add, start, tp: () => tp, plan: () => plan, run: () => run, watts };
 })();

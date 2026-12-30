@@ -41,7 +41,8 @@ function mockSensors(watts, bpm) {
 async function offline(page, routeCoords) {
   await page.route(/tile\.openstreetmap\.org|tilecache\.rainviewer\.com/, (r) => r.fulfill({ contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64") }));
   await page.route(/api\.open-meteo\.com/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ current: { temperature_2m: 8, surface_pressure: 1005, wind_speed_10m: 4, wind_direction_10m: 270 } }) }));
-  await page.route(/api\.rainviewer\.com/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ host: "https://tilecache.rainviewer.com", radar: { past: [{ time: 1798578000, path: "/v2/radar/test" }] } }) }));
+  await page.route(/api\.rainviewer\.com/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ host: "https://tilecache.rainviewer.com",
+    radar: { past: [0, 1, 2, 3].map((k) => ({ time: 1798578000 + k * 600, path: "/v2/radar/test" + k })) } }) }));
   await page.route(/photon\.komoot\.io/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ features: [
     { properties: { name: "Testziel", city: "Teststadt", country: "Deutschland" }, geometry: { coordinates: routeCoords[routeCoords.length - 1] } }] }) }));
   await page.route(/routing\.openstreetmap\.de/, (r) => {
@@ -78,7 +79,7 @@ async function testBikeComputerAndKom(browser) {
     const n = seg.lat.length - 1, be = seg.secs[seg.secs.length - 1].b * Math.PI / 180;
     return { latitude: seg.lat[n] + (pos - seg.total) * Math.cos(be) * mLat, longitude: seg.lon[n] + (pos - seg.total) * Math.sin(be) * mLon };
   };
-  const { ctx, page } = await newPage(browser, at(-250), { fn: (r) => { localStorage.setItem("kp_segs", JSON.stringify([r])); }, arg: raw });
+  const { ctx, page } = await newPage(browser, at(-250), { fn: (r) => { localStorage.setItem("kp_segs", JSON.stringify(r)); }, arg: [raw, rawSeg("7761614")] });
   await page.addInitScript(`(${mockSensors})(410, 171)`);
   await offline(page, [[13, 52], [13.001, 52]]);
   await page.goto(URL);
@@ -94,11 +95,13 @@ async function testBikeComputerAndKom(browser) {
     await page.waitForTimeout(1000);
     pos += V;
     if (i === 12) {
-      sawDash = { spd: await num(page, "spd"), pow: await num(page, "dPow"), hr: await num(page, "dHr"), cad: await num(page, "dCad"), strip: await txt(page, "komStrip") };
+      sawDash = { spd: await num(page, "spd"), pow: await num(page, "dPow"), hr: await num(page, "dHr"), cad: await num(page, "dCad"), strip: await txt(page, "komStrip"),
+        kom: await page.evaluate(() => ({ name: segname.textContent, badge: komBadge.textContent, when: komWhen.textContent, len: kLen.textContent, grade: kGrade.textContent, kom: kKom.textContent, need: +kNeed.textContent, meta: komMeta.textContent, next: komNext.textContent, soll: +target.textContent })) };
       await page.screenshot({ path: path.join(SHOTS, "daten.png") });
+      await page.click('#tabs button[data-v="ride"]'); await page.screenshot({ path: path.join(SHOTS, "kom-anfahrt.png") }); await page.click('#tabs button[data-v="dash"]');
     }
     if (i === 40) {
-      sawKom = await page.evaluate(() => ({ view: document.querySelector(".view.on").id, state: __kp.S.state, soll: +target.textContent, ist: +ist.textContent, lbl: istLbl.textContent, rest: rest.textContent, needle: parseFloat(needle.style.left),
+      sawKom = await page.evaluate(() => ({ view: document.querySelector(".view.on").id, state: __kp.S.state, soll: +target.textContent, ist: +ist.textContent, lbl: istLbl.textContent, rest: rest.textContent, needle: parseFloat(needle.style.left), badge: komBadge.textContent, when: komWhen.textContent,
         live: getComputedStyle(live).display === "none" ? "versteckt" : livePow.textContent + "/" + liveHr.textContent }));
       await page.screenshot({ path: path.join(SHOTS, "kom.png") });
     }
@@ -107,6 +110,11 @@ async function testBikeComputerAndKom(browser) {
   check("F3", "Leistung, Puls, Trittfrequenz werden angezeigt", sawDash.pow === 410 && sawDash.hr === 171 && Math.abs(sawDash.cad - 90) <= 1, `${sawDash.pow} W, ${sawDash.hr} bpm, ${sawDash.cad} U/min`);
   check("F6", "Hinweis auf nächstes KOM-Segment mit Entfernung", /KOM-Start in \d+ m/.test(sawDash.strip), sawDash.strip);
   check("F28", "Leistung und Puls bleiben auf dem KOM-Bildschirm sichtbar", sawKom.live === "410/171", sawKom.live);
+  const k = sawDash.kom;
+  check("F31", "KOM-Reiter vor dem Segment: Name, Entfernung und Zeit bis zum Start", /^Radbrücke/.test(k.name) && k.badge === "Nächster KOM" && /^in \d+ m · 0:\d\d min$/.test(k.when) && k.soll > 200, `${k.badge} ${k.when}`);
+  check("F31", "Daten zum nächsten KOM: Länge, Steigung, KOM-Zeit, nötige Leistung und Tempo", /^6\d0 m$/.test(k.len) && /^[+−]\d,\d %$/.test(k.grade) && k.kom === "0:57" && k.need > 300 && k.need < 650 && /Ø \d\d,\d km\/h nötig/.test(k.meta), `${k.len} · ${k.grade} · KOM ${k.kom} · ${k.need} W · ${k.meta}`);
+  check("F31", "Der übernächste KOM steht darunter", /^Danach: Von der Kuh zum Reiher[\d, ]+km · KOM 1:12$/.test(k.next), k.next);
+  check("F31", "Im Segment: gefahrene Zeit, KOM-Zeit und voraussichtliche Zielzeit", sawKom.badge === "Im Segment" && /^0:\d\d von 0:57 → Ziel 0:\d\d$/.test(sawKom.when), sawKom.when);
   check("F7", "Automatischer Wechsel zum KOM-Bildschirm im Segment", sawKom.view === "ride" && sawKom.state === 1);
   check("F8", "Soll-Leistung plausibel (200–700 W) und Zeiger nutzt Powermeter", sawKom.soll > 200 && sawKom.soll < 700 && sawKom.ist === 410 && /Powermeter/.test(sawKom.lbl), `Soll ${sawKom.soll} W, Ist ${sawKom.ist} W`);
   const expNeedle = Math.max(0, Math.min(1, (410 / sawKom.soll - 0.8) / 0.4)) * 100;
@@ -189,12 +197,24 @@ async function testNavigation(browser) {
   for (let i = 0; i < 12; i++) { lat -= 15 * mLat; await ctx.setGeolocation({ latitude: lat, longitude: lon, accuracy: 5 }); await page.waitForTimeout(1000); }
   const re = await page.evaluate(() => ({ total: __nav.route().total, n: __nav.route().lat.length, off: __nav.state().off }));
   check("F16", "Neuberechnung nach Verlassen der Route", re.n === 2 && re.off < 30, `neue Route ${Math.round(re.total)} m ab aktueller Position`);
-  // Regenradar
+  // Regenradar mit Zeitleiste und Legende
   await page.click("#radarBtn"); await page.waitForTimeout(1200);
-  const radar = await page.evaluate(() => ({ lbl: radarLbl.textContent, shown: getComputedStyle(radarLbl).display, tiles: [...document.querySelectorAll("#map img")].some((i) => /rainviewer/.test(i.src)) }));
-  check("F17", "Regenradar lässt sich einblenden (Zeitstempel sichtbar)", radar.shown === "block" && /Regenradar \d\d:\d\d Uhr/.test(radar.lbl) && radar.tiles, radar.lbl);
+  const shownTile = () => page.evaluate(() => { const l = [...document.querySelectorAll("#map .leaflet-layer")].filter((x) => +x.style.opacity > 0 && x.querySelector('img[src*="rainviewer"]')); return l.length === 1 ? l[0].querySelector("img").src.match(/test\d/)[0] : "n=" + l.length; });
+  const radar = await page.evaluate(() => ({ lbl: radarLbl.textContent, ago: radarAgo.textContent, shown: getComputedStyle(radarBox).display, max: radarSlider.max, val: radarSlider.value,
+    legend: getComputedStyle(radarLegend).backgroundImage.includes("gradient") && radarLegLbl.textContent, box: radarBox.getBoundingClientRect().right, btn: radarBtn.getBoundingClientRect().left }));
+  const t3 = await shownTile();
+  check("F17", "Regenradar lässt sich einblenden: neuestes Bild, Zeitstempel „aktuell“", radar.shown === "block" && /Regenradar \d\d:\d\d Uhr/.test(radar.lbl) && radar.ago === "aktuell" && t3 === "test3", `${radar.lbl} · ${radar.ago}`);
+  check("F29", "Legende ist sichtbar und überdeckt die Kartenknöpfe nicht", radar.legend === "leichtmäßigstarkGewitter" && radar.box < radar.btn, radar.legend);
+  await page.screenshot({ path: path.join(SHOTS, "karte-radar-zeitleiste.png") });
+  await page.fill("#radarSlider", "1");
+  const back = await page.evaluate(() => ({ lbl: radarLbl.textContent, ago: radarAgo.textContent }));
+  const t1 = await shownTile();
+  check("F30", "Zeitleiste: Regler auf ein älteres Bild zeigt genau dieses („vor 20 min“)", radar.max === "3" && radar.val === "3" && back.ago === "vor 20 min" && t1 === "test1" && back.lbl !== radar.lbl, `${back.lbl} · ${back.ago} · Bild ${t1}`);
+  await page.click("#radarPlay"); await page.waitForTimeout(2200);
+  const played = await page.evaluate(() => ({ val: radarSlider.value, ago: radarAgo.textContent, btn: radarPlay.textContent }));
+  check("F30", "Abspielen läuft bis zum aktuellen Bild und hält dort an", played.val === "3" && played.ago === "aktuell" && played.btn === "▶" && (await shownTile()) === "test3", `Regler ${played.val}, ${played.ago}`);
   await page.click("#radarBtn");
-  check("F17", "Regenradar lässt sich wieder ausblenden", await page.evaluate(() => getComputedStyle(radarLbl).display === "none"));
+  check("F17", "Regenradar lässt sich wieder ausblenden", await page.evaluate(() => getComputedStyle(radarBox).display === "none" && !document.querySelector('#map img[src*="rainviewer"]')));
   // GPX-Route
   await page.click("#routeStop");
   check("F13", "Navigation beenden zeigt wieder die Zielsuche", await page.evaluate(() => !__nav.route() && getComputedStyle(searchBox).display === "flex"));

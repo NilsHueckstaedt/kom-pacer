@@ -148,6 +148,22 @@
     for (const h of hooks) { try { h(now, fresh); } catch (e) {} }
   }
 
+  // Kenndaten eines Segments für die Vorschau (60 s zwischengespeichert, weil die Leistungsrechnung teuer ist)
+  function segInfo(seg, r, e) {
+    const key = [e.ws, e.wd, e.tc, r.mass, r.cda, cfg.margin].join("|"), t = Date.now();
+    if (seg._info && seg._info.key === key && t - seg._info.t < 60000) return seg._info;
+    let gl = 0, hl = 0;
+    for (const s of seg.secs) { gl += s.g * s.L; hl += KP.headwind(e.ws, e.wd, s.b, r.windFactor) * s.L; }
+    seg._info = { key, t, len: seg.total, grade: gl / seg.total, hw: hl / seg.total, kmh: seg.total / seg.kom * 3.6,
+      need: KP.requiredPower(seg.kom - +cfg.margin, seg, 0, seg.total / seg.kom, r, e) };
+    return seg._info;
+  }
+  const fmtDist = (m) => (m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1).replace(".", ",") + " km" : Math.round(m / 10) * 10 + " m");
+  // Die nächsten Segmente nach Entfernung zum Start (ohne das aktuelle)
+  function upcoming(skip, n) {
+    return segs.filter((s) => s !== skip).map((s) => ({ s, d: KP.haversine(fix.lat, fix.lon, s.lat[0], s.lon[0]) })).sort((a, b) => a.d - b.d).slice(0, n);
+  }
+
   function komTick() {
     const now = nowFn(), r = rider(), e = env();
     const out = { target: null, sub: "", ist: null, delta: null, rest: null, status: "", name: "KOM Pacer", ratio: null };
@@ -183,6 +199,7 @@
         out.target = p * seg.secs[0].f;
         out.sub = "Start-Leistung für " + seg.name;
         out.status = bd >= 1000 ? `Start in ${(bd / 1000).toFixed(1)} km` : `Start in ${Math.round(bd)} m`;
+        out.card = { badge: "Nächster KOM", when: `in ${fmtDist(bd)}` + (vS > 2 ? ` · ${fmt(bd / vS)} min` : ""), info: segInfo(seg, r, e), seg };
       }
       out.name = seg.name;
     }
@@ -202,6 +219,7 @@
       out.delta = el - planTimeAt(S.prog);
       out.rest = seg.total - S.prog;
       out.name = seg.name;
+      out.card = { badge: "Im Segment", when: `${fmt(el)} von ${fmt(seg.kom)} → Ziel ${fmt(Math.max(el, goal + out.delta))}`, info: segInfo(seg, r, e), seg };
       out.ist = blePower != null && now - bleAt < 5000 ? blePower : KP.estimatePower(vS, accS, sec, r, e);
       out.ratio = out.target > 1 ? out.ist / out.target : null;
       const hw = KP.headwind(e.ws, e.wd, sec.b, r.windFactor);
@@ -228,7 +246,9 @@
       out.sub = `KOM ${fmt(S.seg.kom)} · ${df >= 0 ? "+" : "−"}${Math.abs(df).toFixed(1)} s`;
       out.status = df < 0 ? "KOM-Zeit unterboten!" : "Nicht gereicht";
       out.statusCls = df < 0 ? "ok" : "bad";
+      out.card = { badge: "Gefahren", when: `${fmt(S.result)} · KOM ${fmt(S.seg.kom)}`, info: segInfo(S.seg, r, e), seg: S.seg };
     }
+    out.next = upcoming(out.card ? out.card.seg : null, 2);
     render(out, e);
   }
 
@@ -251,9 +271,33 @@
       : "Wind: keine Daten – gerechnet wird windstill";
     if (o.hw != null && Math.abs(o.hw) >= 0.3) w += o.hw > 0 ? ` · Gegenwind ${o.hw.toFixed(1)}` : ` · Rückenwind ${(-o.hw).toFixed(1)}`;
     $("wind").textContent = w;
+    renderKomCard(o);
     const st = $("status");
     st.textContent = o.status || "";
     st.className = o.statusCls || "";
+  }
+
+  function renderKomCard(o) {
+    const c = o.card, i = c && c.info;
+    $("komCard").style.display = c ? "block" : "none";
+    if (c) {
+      $("komBadge").textContent = c.badge;
+      $("komBadge").className = c.badge === "Im Segment" ? "live" : "";
+      $("komWhen").textContent = c.when;
+      $("kLen").textContent = fmtDist(i.len);
+      $("kGrade").textContent = (i.grade >= 0 ? "+" : "−") + Math.abs(i.grade * 100).toFixed(1).replace(".", ",") + " %";
+      $("kKom").textContent = fmt(c.seg.kom);
+      $("kNeed").textContent = Math.round(i.need);
+      $("komMeta").textContent = `Ø ${i.kmh.toFixed(1).replace(".", ",")} km/h nötig` +
+        (Math.abs(i.hw) >= 0.3 ? (i.hw > 0 ? ` · Gegenwind ${i.hw.toFixed(1).replace(".", ",")} m/s` : ` · Rückenwind ${(-i.hw).toFixed(1).replace(".", ",")} m/s`) : " · kaum Wind");
+    }
+    const box = $("komNext");
+    box.innerHTML = "";
+    for (const n of o.next || []) {
+      const row = document.createElement("div"), a = document.createElement("span"), b = document.createElement("span");
+      a.textContent = (c ? "Danach: " : "") + n.s.name; b.textContent = `${fmtDist(n.d)} · KOM ${fmt(n.s.kom)}`;
+      row.append(a, b); box.append(row);
+    }
   }
 
   // ---------- GPS, Wachbleiben, Bluetooth ----------

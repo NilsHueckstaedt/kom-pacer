@@ -74,7 +74,18 @@
   #routeKm { font-size:22px; font-weight:800; font-variant-numeric:tabular-nums; white-space:nowrap; }
   #routeEta { font-size:13px; color:var(--dim); font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #routeStop { border:none; background:var(--red); color:#fff; font-weight:700; font-size:15px; border-radius:16px; padding:12px 14px; }
-  #radarLbl { position:absolute; left:10px; bottom:84px; z-index:500; font-size:13px; font-weight:700; padding:6px 12px; border-radius:14px; display:none; }
+  #mapBottom { flex-direction:column; align-items:stretch; }
+  #radarBox { display:none; margin-right:62px; padding:10px 14px 10px; }
+  #radarHead { display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
+  #radarLbl { font-size:15px; font-weight:800; }
+  #radarAgo { font-size:13px; font-weight:700; color:var(--dim); }
+  #radarCtl { display:flex; align-items:center; gap:10px; margin-top:6px; }
+  #radarPlay { width:40px; height:40px; border-radius:20px; border:none; background:var(--accent); color:var(--accent-fg); font-size:15px; flex:0 0 auto; }
+  #radarSlider { flex:1; min-width:0; height:34px; accent-color:var(--accent); }
+  #radarEnds { display:flex; justify-content:space-between; font-size:11px; font-weight:700; color:var(--dim); margin:-2px 0 6px 50px; }
+  #radarLegend { height:10px; border-radius:5px; background:linear-gradient(90deg,#88ddee 0%,#00a3e0 22%,#0077aa 40%,#005588 54%,#ffee00 66%,#ffaa00 80%,#ff4400 92%,#c10000 100%); }
+  #radarLegLbl { display:flex; justify-content:space-between; font-size:11px; font-weight:700; color:var(--dim); margin-top:3px; }
+  #radarBox.err #radarCtl, #radarBox.err #radarEnds, #radarBox.err #radarLegend, #radarBox.err #radarLegLbl { display:none; }
   .me { width:26px; height:26px; }
   .me svg { width:26px; height:26px; filter:drop-shadow(0 1px 3px rgba(0,0,0,.4)); }
 
@@ -96,8 +107,8 @@
   /* KOM */
   #ride { padding:8px 14px 12px; user-select:none; -webkit-user-select:none; }
   #segname { font-size:19px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:center; min-height:26px; }
-  #targetBox { flex:1 1 auto; display:flex; flex-direction:column; justify-content:center; align-items:center; min-height:0; margin:8px 0; }
-  #target { font-size:min(42vw, 30vh); line-height:.95; font-weight:800; font-variant-numeric:tabular-nums; letter-spacing:-.03em; }
+  #targetBox { flex:1 1 auto; display:flex; flex-direction:column; justify-content:center; align-items:center; min-height:0; margin:6px 0; padding:4px 0; }
+  #target { font-size:min(34vw, 17vh); line-height:.95; font-weight:800; font-variant-numeric:tabular-nums; letter-spacing:-.03em; }
   #sub { color:var(--dim); font-size:16px; font-weight:600; min-height:22px; text-align:center; }
   .gauge { position:relative; height:60px; margin:8px 0 16px; display:flex; }
   .gauge i { display:block; height:100%; }
@@ -108,10 +119,23 @@
   .needle { position:absolute; top:-8px; bottom:-8px; width:12px; margin-left:-6px; background:var(--fg); border:3px solid var(--card);
     border-radius:6px; left:0; transition:left .35s linear; box-shadow:0 1px 4px rgba(0,0,0,.35); }
   #row { display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; text-align:center; }
-  #row > div { padding:10px 2px; }
-  #row .v { font-size:30px; font-weight:800; font-variant-numeric:tabular-nums; line-height:1.1; }
-  #row .lbl { font-size:11px; }
-  #wind { color:var(--dim); font-size:14px; font-weight:600; text-align:center; margin-top:10px; min-height:18px; }
+  #row > div { padding:6px 2px; }
+  #row .v { font-size:26px; font-weight:800; font-variant-numeric:tabular-nums; line-height:1.1; }
+  #row .lbl { font-size:10px; letter-spacing:.02em; white-space:nowrap; }
+  #wind { color:var(--dim); font-size:13px; font-weight:600; text-align:center; margin-top:6px; min-height:17px; }
+  #ride .gauge { height:44px; margin:6px 0 12px; }
+  #komCard { display:none; padding:10px 14px; margin-top:10px; }
+  #komHead { display:flex; align-items:center; gap:8px; }
+  #komBadge { background:var(--bg); border-radius:10px; padding:3px 9px; font-size:12px; font-weight:800; letter-spacing:.04em; text-transform:uppercase; white-space:nowrap; }
+  #komBadge.live { background:var(--accent); color:var(--accent-fg); }
+  #komWhen { font-size:16px; font-weight:800; font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #komGrid { display:grid; grid-template-columns:repeat(4,1fr); text-align:center; margin-top:8px; }
+  #komGrid b { display:block; font-size:19px; font-weight:800; font-variant-numeric:tabular-nums; }
+  #komGrid span { font-size:10px; font-weight:700; color:var(--dim); letter-spacing:.05em; text-transform:uppercase; }
+  #komMeta { font-size:13px; font-weight:600; color:var(--dim); text-align:center; margin-top:6px; }
+  #komNext div { display:flex; justify-content:space-between; gap:10px; font-size:14px; font-weight:700; color:var(--dim); padding:6px 6px 0; }
+  #komNext span:first-child { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+  #komNext span:last-child { white-space:nowrap; font-variant-numeric:tabular-nums; }
   #status { text-align:center; font-size:15px; font-weight:700; color:var(--dim); margin-top:4px; min-height:20px; }
 
   /* Training */
@@ -193,7 +217,6 @@
     </div>
     <div id="results" class="card"></div>
   </div>
-  <div id="radarLbl" class="card"></div>
   <div id="mapBtns">
     <button class="fab" id="radarBtn" aria-label="Regenradar">
       <svg viewBox="0 0 24 24"><path d="M7 15a4 4 0 010-8 5 5 0 019.6-1.3A4.5 4.5 0 0117 15z"/><path d="M8 19l1-2M12 20l1-2M16 19l1-2"/></svg></button>
@@ -203,6 +226,14 @@
       <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
   </div>
   <div id="mapBottom">
+    <div id="radarBox" class="card">
+      <div id="radarHead"><span id="radarLbl"></span><span id="radarAgo"></span></div>
+      <div id="radarCtl"><button id="radarPlay" aria-label="Verlauf abspielen">▶</button>
+        <input type="range" id="radarSlider" min="0" max="12" step="1" value="12" aria-label="Zeitpunkt des Regenradars"></div>
+      <div id="radarEnds"><span id="radarFrom"></span><span id="radarTo"></span></div>
+      <div id="radarLegend"></div>
+      <div id="radarLegLbl"><span>leicht</span><span>mäßig</span><span>stark</span><span>Gewitter</span></div>
+    </div>
     <div id="routeBar" class="card">
       <div id="routeInfo"><div id="routeKm"></div><div id="routeEta"></div></div>
       <button id="routeStop">Beenden</button>
@@ -241,6 +272,17 @@
     <div class="card"><div class="v" id="delta">–</div><div class="lbl">zum KOM-Plan</div></div>
     <div class="card"><div class="v" id="rest">–</div><div class="lbl">Rest</div></div>
   </div>
+  <div id="komCard" class="card">
+    <div id="komHead"><span id="komBadge"></span><span id="komWhen"></span></div>
+    <div id="komGrid">
+      <div><b id="kLen">–</b><span>Länge</span></div>
+      <div><b id="kGrade">–</b><span>Ø Steigung</span></div>
+      <div><b id="kKom">–</b><span>KOM-Zeit</span></div>
+      <div><b id="kNeed">–</b><span>Ø Watt nötig</span></div>
+    </div>
+    <div id="komMeta"></div>
+  </div>
+  <div id="komNext"></div>
   <div id="wind"></div>
   <div id="status">Warte auf GPS …</div>
 </section>

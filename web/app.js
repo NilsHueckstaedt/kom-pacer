@@ -463,9 +463,8 @@
         const v0 = Math.max(vS, seg.total / seg.kom * 0.8);
         const p = KP.requiredPower(seg.kom - +cfg.margin, seg, 0, v0, r, e);
         out.target = p * seg.secs[0].f;
-        out.sub = "Start-Leistung für " + seg.name;
-        out.status = bd >= 1000 ? `Start in ${(bd / 1000).toFixed(1)} km` : `Start in ${Math.round(bd)} m`;
-        out.card = { badge: "Nächster KOM", when: `in ${fmtDist(bd)}` + (vS > 2 ? ` · ${fmt(bd / vS)} min` : "") + (bd > 30 ? ` · ${dirTo(seg)}` : ""), info: segInfo(seg, r, e), seg };
+        out.sub = "ab der Startlinie, bei deinem jetzigen Tempo";
+        out.card = { badge: "Nächster KOM", when: [`in ${fmtDist(bd)}`, " · ", [vS > 2 ? `${fmt(bd / vS)} min` : "", bd > 30 ? dirTo(seg) : ""].filter(Boolean).join(" · ")], info: segInfo(seg, r, e), seg };
       }
       out.name = seg.name;
     }
@@ -485,7 +484,7 @@
       out.delta = el - planTimeAt(S.prog);
       out.rest = seg.total - S.prog;
       out.name = seg.name;
-      out.card = { badge: "Im Segment", when: `${fmt(el)} von ${fmt(seg.kom)} → Ziel ${fmt(Math.max(el, goal + out.delta))}`, info: segInfo(seg, r, e), seg };
+      out.card = { badge: "Im Segment", when: [`${fmt(el)} von ${fmt(seg.kom)}`, " ", `→ Ziel ${fmt(Math.max(el, goal + out.delta))}`], info: segInfo(seg, r, e), seg };
       out.ist = blePower != null && now - bleAt < 5000 ? blePower : KP.estimatePower(vS, accS, sec, r, e);
       out.ratio = out.target > 1 ? out.ist / out.target : null;
       const hw = KP.headwind(e.ws, e.wd, sec.b, r.windFactor);
@@ -512,7 +511,7 @@
       out.sub = `KOM ${fmt(S.seg.kom)} · ${df >= 0 ? "+" : "−"}${Math.abs(df).toFixed(1)} s`;
       out.status = df < 0 ? "KOM-Zeit unterboten!" : "Nicht gereicht";
       out.statusCls = df < 0 ? "ok" : "bad";
-      out.card = { badge: "Gefahren", when: `${fmt(S.result)} · KOM ${fmt(S.seg.kom)}`, info: segInfo(S.seg, r, e), seg: S.seg };
+      out.card = { badge: "Gefahren", when: [fmt(S.result), " · ", `KOM ${fmt(S.seg.kom)}`], info: segInfo(S.seg, r, e), seg: S.seg };
     }
     out.next = upcoming(out.card ? out.card.seg : null, 2);
     render(out, e);
@@ -520,6 +519,10 @@
 
   function render(o, e) {
     $("segname").textContent = o.name;
+    // Ansicht je Lage: Anfahrt, im Segment, Ergebnis oder (noch) nichts anzuzeigen
+    const mode = S.state === 1 && o.card ? "seg" : S.state === 2 && o.card ? "done" : o.card ? "approach" : "idle";
+    $("ride").classList.remove("m-seg", "m-done", "m-approach", "m-idle"); $("ride").classList.add("m-" + mode);
+    $("targetLbl").textContent = mode === "approach" ? "Start-Leistung · Watt" : mode === "done" ? "Deine Zeit" : "Soll-Leistung jetzt · Watt";
     $("target").textContent = o.big || (o.target == null ? "–" : Math.round(o.target));
     $("sub").textContent = o.sub || "";
     $("ist").textContent = o.ist == null ? "–" : Math.round(o.ist);
@@ -549,7 +552,7 @@
     if (c) {
       $("komBadge").textContent = c.badge;
       $("komBadge").className = c.badge === "Im Segment" ? "live" : "";
-      $("komWhen").textContent = c.when;
+      $("kwMain").textContent = c.when[0]; $("kwSep").textContent = c.when[2] ? c.when[1] : ""; $("kwRest").textContent = c.when[2];
       $("kLen").textContent = fmtDist(i.len);
       $("kGrade").textContent = (i.grade >= 0 ? "+" : "−") + Math.abs(i.grade * 100).toFixed(1).replace(".", ",") + " %";
       $("kKom").textContent = fmt(c.seg.kom);
@@ -738,8 +741,9 @@
     const rn = Date.now(), d = new Date();
     $("clock").textContent = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
     const p = live(blePower, bleAt, nowFn()), h = live(hr, hrAt, rn), c = live(cad, cadAt, rn);
-    $("sens").textContent = "Leistung " + (p != null ? "✓" : "–") + " · Puls " + (h != null ? "✓" : "–");
-    $("gpsq").textContent = fresh ? "GPS ±" + Math.round(fix.acc || 0) + " m" : "GPS –";
+    $("sPow").className = p != null ? "on" : ""; $("sHr").className = h != null ? "on" : ""; $("sGps").className = fresh ? "on" : "";
+    $("gpsq").textContent = fresh ? "GPS ±" + Math.round(fix.acc || 0) + " m" : "GPS";
+    $("tripLbl").textContent = rec.on ? "Fahrt · Aufzeichnung läuft" : rec.samples.length ? "Fahrt · pausiert" : "Fahrt";
     $("spd").textContent = (vS * 3.6).toFixed(1);
     $("dPow").textContent = p == null ? "–" : Math.round(p);
     $("dHr").textContent = h == null ? "–" : h;
@@ -754,7 +758,8 @@
       if (S.state === 1) k = "Im Segment: " + S.seg.name;
       else if (S.toStart != null) k = `KOM-Start in ${S.toStart >= 1000 ? (S.toStart / 1000).toFixed(1) + " km" : Math.round(S.toStart) + " m"} · ${S.seg.name}`;
     } else if (!segs.length) k = autoStatus() || "Kein KOM-Segment geladen (Menü)";
-    $("komStrip").textContent = k;
+    $("komStrip").textContent = k || "KOM-Übersicht";
+    $("komChip").className = "card" + (S.state === 1 && fresh ? " live" : "");
   }
 
   // Automatisch zum KOM-Bildschirm wechseln, wenn ein Segment beginnt – und danach zurück
@@ -852,6 +857,7 @@
   applyTheme();
   $("dark").checked = !!store.get("kp_dark", false);
   $("dark").onchange = () => { store.set("kp_dark", $("dark").checked); applyTheme(); renderMenu(); };
+  $("komChip").onclick = () => { autoSw = false; show("ride"); };
   $("stCheck").onclick = stravaCheck;
   $("segDetails").addEventListener("toggle", renderList);
   $("secDiag").addEventListener("toggle", renderMenu);

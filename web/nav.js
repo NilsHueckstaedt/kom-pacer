@@ -276,22 +276,25 @@
   // ---------- Regenradar: Zeitleiste über die letzten 2 Stunden + Legende ----------
   let frames = [], frameIdx = 0, radarHost = "", radarLayers = {}, radarPlay = null;
   const hhmm = (t) => { const d = new Date(t * 1000); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
-  function showFrame(i) {
+  // RainViewer liefert nur alle 10 Minuten ein Bild. Damit der Verlauf nicht springt, wird zwischen zwei
+  // Bildern stufenlos überblendet: x = 2,3 heißt 70 % Bild 2 und 30 % Bild 3.
+  const radarLayer = (fr) => radarLayers[fr.path] || (radarLayers[fr.path] = L.tileLayer(`${radarHost}${fr.path}/256/{z}/{x}/{y}/2/1_1.png`, { opacity: 0, maxNativeZoom: 7, maxZoom: 19, zIndex: 5 }).addTo(map));
+  function showFrame(x) {
     if (!frames.length) return;
-    frameIdx = Math.max(0, Math.min(frames.length - 1, i));
-    const fr = frames[frameIdx];
+    frameIdx = Math.max(0, Math.min(frames.length - 1, x));
+    const i = Math.floor(frameIdx), f = +(frameIdx - i).toFixed(3), a = frames[i], b = frames[Math.min(i + 1, frames.length - 1)];
     // Bilder bleiben geladen (unsichtbar), damit das Verschieben flüssig ist
-    if (!radarLayers[fr.path]) radarLayers[fr.path] = L.tileLayer(`${radarHost}${fr.path}/256/{z}/{x}/{y}/2/1_1.png`, { opacity: 0, maxNativeZoom: 7, maxZoom: 19, zIndex: 5 }).addTo(map);
-    for (const p in radarLayers) radarLayers[p].setOpacity(p === fr.path ? 0.7 : 0);
-    const ago = Math.round((frames[frames.length - 1].time - fr.time) / 60);
-    $("radarLbl").textContent = `Regenradar ${hhmm(fr.time)} Uhr`;
+    radarLayer(a); if (f > 0) radarLayer(b);
+    for (const p in radarLayers) radarLayers[p].setOpacity(p === a.path ? (f > 0 ? 0.7 * Math.min(1, 1.6 * (1 - f)) : 0.7) : f > 0 && p === b.path ? 0.7 * Math.min(1, 1.6 * f) : 0);
+    const t = a.time + f * (b.time - a.time), ago = Math.round((frames[frames.length - 1].time - t) / 60);
+    $("radarLbl").textContent = `Regenradar ${hhmm(t)} Uhr`;
     $("radarAgo").textContent = ago ? `vor ${ago} min` : "aktuell";
     $("radarSlider").value = frameIdx;
   }
   async function loadRadar() {
     try {
       const j = await (await fetch("https://api.rainviewer.com/public/weather-maps.json")).json();
-      const atEnd = !frames.length || frameIdx === frames.length - 1, shownTime = frames.length ? frames[frameIdx].time : 0;
+      const atEnd = !frames.length || frameIdx === frames.length - 1, shownTime = frames.length ? frames[Math.round(frameIdx)].time : 0;
       radarHost = j.host; frames = j.radar.past;
       // nicht mehr gültige Bilder entfernen
       for (const p in radarLayers) if (!frames.some((f) => f.path === p)) { radarLayers[p].remove(); delete radarLayers[p]; }
@@ -310,7 +313,8 @@
     if (radarPlay) { stopPlay(); return; }
     $("radarPlay").textContent = "❚❚";
     if (frameIdx >= frames.length - 1) showFrame(0);
-    radarPlay = setInterval(() => { if (frameIdx >= frames.length - 1) stopPlay(); else showFrame(frameIdx + 1); }, 600);
+    for (const fr of frames) radarLayer(fr);      // alle Bilder vorab laden, damit das Abspielen nicht stockt
+    radarPlay = setInterval(() => { if (frameIdx >= frames.length - 1) stopPlay(); else showFrame(Math.min(frames.length - 1, +(frameIdx + 0.1).toFixed(2))); }, 70);
   }
   function toggleRadar() {
     const on = !$("radarBtn").classList.contains("on");

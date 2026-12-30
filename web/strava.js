@@ -44,6 +44,7 @@
     if (!q.has("code") && !q.has("error")) return;
     history.replaceState(null, "", here());
     kp.show("setup");
+    $("secStrava").open = true;
     if (q.has("error")) { status("Anmeldung bei Strava abgebrochen.", "bad"); return; }
     if (q.get("state") !== st.state) { status("Anmeldung ungültig – bitte erneut verbinden.", "bad"); return; }
     if (!/activity:write/.test(q.get("scope") || "")) { status("Ohne die Erlaubnis „Aktivitäten hochladen“ kann nichts synchronisiert werden. Bitte erneut verbinden und den Haken gesetzt lassen.", "bad"); return; }
@@ -102,9 +103,7 @@
   // ---------- Anzeige ----------
   function status(t, cls) {
     $("stStatus").className = "hint " + (cls || ""); $("stStatus").textContent = t;
-    const el = $("toast");
-    el.textContent = t; el.style.display = "block";
-    clearTimeout(status.timer); status.timer = setTimeout(() => { el.style.display = "none"; }, 7000);
+    kp.toast(t);
   }
   function render(keepStatus) {
     const on = connected();

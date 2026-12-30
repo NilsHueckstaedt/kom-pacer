@@ -12,11 +12,13 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="preload" href="vendor/leaflet.js" as="script">
 <style>
   :root {
     --bg:#f4f6f8; --card:#ffffff; --fg:#17202a; --dim:#66727f; --line:#e3e8ee; --accent:#0f9d6b; --accent-fg:#ffffff;
     --red:#e5484d; --yel:#f5c400; --grn:#2fb86a; --blu:#3b82f6; --shadow:0 2px 10px rgba(20,30,45,.08);
   }
+  :root.dark { --bg:#000000; --card:#14181d; --fg:#f2f5f8; --dim:#98a4b1; --line:#2a323c; --accent:#34c58a; --accent-fg:#06281b; --shadow:none; }
   @media (prefers-color-scheme: dark) {
     :root { --bg:#101418; --card:#1a2027; --fg:#f2f5f8; --dim:#98a4b1; --line:#2a323c; --accent:#34c58a; --accent-fg:#06281b;
       --shadow:0 2px 10px rgba(0,0,0,.35); }
@@ -182,7 +184,16 @@
   #setup.on { display:block; }
   h1 { font-size:26px; margin:6px 4px 2px; }
   h2 { font-size:15px; margin:0 0 10px; font-weight:800; }
-  .sec { padding:16px; margin-top:14px; }
+  .sec { padding:16px; margin-top:12px; }
+  details.sec > summary { display:flex; align-items:center; gap:10px; list-style:none; cursor:pointer; min-height:28px; }
+  details.sec > summary::-webkit-details-marker, summary.sub::-webkit-details-marker { display:none; }
+  details.sec > summary h2 { margin:0; flex:0 0 auto; font-size:17px; }
+  details.sec > summary .sum { flex:1; min-width:0; text-align:right; color:var(--dim); font-size:14px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  details.sec > summary::after { content:""; flex:0 0 auto; width:9px; height:9px; border-right:2.5px solid var(--dim); border-bottom:2.5px solid var(--dim); transform:rotate(45deg); margin:-4px 4px 0 2px; transition:transform .15s; }
+  details.sec[open] > summary::after { transform:rotate(-135deg); margin-top:4px; }
+  details.sec[open] > summary { margin-bottom:12px; }
+  summary.sub { list-style:none; cursor:pointer; font-size:15px; font-weight:700; color:var(--accent); padding:8px 2px 10px; }
+  #toast.tap { cursor:pointer; text-decoration:underline; }
   p.hint { color:var(--dim); font-size:14px; line-height:1.4; margin:6px 2px; }
   .grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
   label { display:block; font-size:13px; color:var(--dim); font-weight:600; margin:0 0 4px 2px; }
@@ -322,16 +333,16 @@
 <section id="setup" class="view">
   <h1>Menü</h1>
 
-  <div class="sec card">
-    <h2>Sensoren</h2>
+  <details class="sec card" id="secSens">
+    <summary><h2>Sensoren</h2><span class="sum" id="secSensSum"></span></summary>
     <button class="btn" id="ble">Powermeter verbinden</button>
     <p class="hint" id="bleHint"></p>
     <button class="btn" id="bleHr">Pulsgurt verbinden</button>
     <p class="hint" id="hrHint"></p>
-  </div>
+  </details>
 
-  <div class="sec card">
-    <h2>Strava</h2>
+  <details class="sec card" id="secStrava">
+    <summary><h2>Strava</h2><span class="sum" id="secStravaSum"></span></summary>
     <p class="hint" id="stStatus">Nicht verbunden.</p>
     <div id="stForm">
       <div class="grid">
@@ -346,21 +357,21 @@
     <button class="btn" id="stDisconnect" style="display:none">Strava trennen</button>
     <button class="btn" id="stCheck">Strava-Verbindung prüfen</button>
     <p class="hint" id="stCheckOut" style="white-space:pre-wrap; word-break:break-word"></p>
-  </div>
+  </details>
 
-  <div class="sec card">
-    <h2>Fahrt</h2>
+  <details class="sec card" id="secRide">
+    <summary><h2>Fahrt</h2><span class="sum" id="secRideSum"></span></summary>
     <p class="hint" id="recInfo">Keine gespeicherte Fahrt.</p>
     <button class="btn" id="export">Als Datei für Strava exportieren</button>
     <button class="btn" id="discard">Aufzeichnung verwerfen</button>
     <label class="switch" style="margin-top:14px">Abbiegehinweise ansagen <input type="checkbox" id="voice"></label>
-  </div>
+  </details>
 
-  <div class="sec card">
-    <h2>KOM-Segmente</h2>
+  <details class="sec card" id="secKom">
+    <summary><h2>KOM-Segmente</h2><span class="sum" id="secKomSum"></span></summary>
     <label class="switch">KOMs in der Nähe live aus Strava laden <input type="checkbox" id="autoKom"></label>
     <p class="hint" id="autoMsg"></p>
-    <ul id="seglist"></ul>
+    <details id="segDetails"><summary class="sub">Geladene Segmente anzeigen</summary><ul id="seglist"></ul></details>
     <label for="segIds">Strava-Segment (Link oder Nummer)</label>
     <input class="f" id="segIds" placeholder="strava.com/segments/9024640" autocapitalize="off" autocorrect="off">
     <div id="tokenRow"><label for="token" style="margin-top:10px">Strava Zugriffs-Token (nur nötig, solange Strava oben nicht verbunden ist)</label>
@@ -369,10 +380,10 @@
     <button class="btn" id="loadStar">Alle Stern-Segmente laden</button>
     <div id="msg"></div>
     <button class="btn" id="sim">Probefahrt simulieren</button>
-  </div>
+  </details>
 
-  <div class="sec card">
-    <h2>Fahrer &amp; Rad</h2>
+  <details class="sec card" id="secRider">
+    <summary><h2>Fahrer &amp; Rad</h2><span class="sum" id="secRiderSum"></span></summary>
     <div class="grid">
       <div><label for="ftp">FTP Watt</label><input class="f" id="ftp" inputmode="decimal"></div>
       <div></div>
@@ -383,16 +394,31 @@
       <div><label for="margin">Sekunden unter KOM</label><input class="f" id="margin" inputmode="decimal"></div>
       <div><label for="wf">Windfaktor</label><input class="f" id="wf" inputmode="decimal"></div>
     </div>
-  </div>
+  </details>
 
-  <div class="sec card">
-    <h2>Wind</h2>
+  <details class="sec card" id="secWind">
+    <summary><h2>Wind</h2><span class="sum" id="secWindSum"></span></summary>
     <p class="hint">Kommt automatisch aus dem Wetterdienst. Nur ausfüllen, wenn du ihn selbst vorgeben willst.</p>
     <div class="grid">
       <div><label for="mws">Wind m/s</label><input class="f" id="mws" inputmode="decimal" placeholder="automatisch"></div>
       <div><label for="mwd">kommt aus (Grad)</label><input class="f" id="mwd" inputmode="decimal"></div>
     </div>
-  </div>
+  </details>
+
+  <details class="sec card" id="secView">
+    <summary><h2>Anzeige &amp; Akku</h2><span class="sum" id="secViewSum"></span></summary>
+    <label class="switch">Dunkles Design <input type="checkbox" id="dark"></label>
+    <p class="hint">Schwarzer Hintergrund spart bei iPhones mit OLED-Display spürbar Strom. In praller Sonne ist das helle Design besser lesbar.</p>
+    <p class="hint">Der Bildschirm bleibt nur an, solange du fährst, aufzeichnest, navigierst oder ein Training läuft. Stehst du länger als drei Minuten ohne Aufzeichnung, darf das Handy wieder abdunkeln.</p>
+  </details>
+
+  <details class="sec card" id="secDiag">
+    <summary><h2>Diagnose</h2><span class="sum" id="secDiagSum"></span></summary>
+    <p class="hint" id="diagInfo"></p>
+    <p class="hint" id="diagErr" style="white-space:pre-wrap; word-break:break-word"></p>
+    <button class="btn" id="diagClear">Fehlerprotokoll leeren</button>
+    <button class="btn" id="diagReload">App neu laden</button>
+  </details>
 </section>
 
 </div>
@@ -410,11 +436,10 @@
   <button data-v="setup"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>Menü</button>
 </nav>
 </div>
-<script src="vendor/leaflet.js"></script>
-<script src="core.js"></script>
-<script src="app.js"></script>
-<script src="nav.js"></script>
-<script src="strava.js"></script>
-<script src="training.js"></script>
+<script src="core.js" defer></script>
+<script src="app.js" defer></script>
+<script src="nav.js" defer></script>
+<script src="strava.js" defer></script>
+<script src="training.js" defer></script>
 </body>
 </html>

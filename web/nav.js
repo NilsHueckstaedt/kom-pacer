@@ -1,6 +1,6 @@
 // KOM Pacer – Karte, Zielsuche, Navigation mit Abbiegehinweisen, Regenradar
 (function () {
-  const kp = window.__kp, KP = window.KP, L = window.L, $ = (id) => document.getElementById(id);
+  const kp = window.__kp, KP = window.KP, $ = (id) => document.getElementById(id);
   const RAD = Math.PI / 180;
   let map = null, me = null, follow = true, firstFix = true, heading = 0, lastPos = null;
   let routeLine = null, destMarker = null, segLayer = null, radarTimer = null;
@@ -9,8 +9,19 @@
   let voice = kp.store.get("kp_voice", true);
 
   // ---------- Karte ----------
+  // Die Kartenbibliothek wird erst geladen, wenn sie gebraucht wird (bzw. kurz nach dem Start im Leerlauf)
+  let leaflet = null, L = window.L;
+  function loadLeaflet() {
+    if (window.L) { L = window.L; return Promise.resolve(); }
+    if (!leaflet) leaflet = new Promise((ok, fail) => {
+      const sc = document.createElement("script");
+      sc.src = "vendor/leaflet.js"; sc.onload = () => { L = window.L; ok(); }; sc.onerror = () => { leaflet = null; sc.remove(); fail(new Error("Karte konnte nicht geladen werden")); };
+      document.head.append(sc);
+    });
+    return leaflet;
+  }
   function initMap() {
-    if (map || !L) return;
+    if (map || !window.L) return;
     const f = kp.fix();
     map = L.map("map", { zoomControl: false }).setView(f ? [f.lat, f.lon] : [52.4, 13.06], f ? 16 : 12);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
@@ -204,6 +215,7 @@
     try { const u = new SpeechSynthesisUtterance(t); u.lang = "de-DE"; u.rate = 1.05; speechSynthesis.speak(u); } catch (e) {}
   }
 
+  let drawn = null;
   function update(now, fresh) {
     const f = kp.fix(), v = kp.speed(), p = kp.power();
     const h = kp.hr();
@@ -213,7 +225,9 @@
     if (!fresh || !f) return;
     if (lastPos && v > 1.5 && KP.haversine(lastPos.lat, lastPos.lon, f.lat, f.lon) > 3) heading = KP.bearing(lastPos.lat, lastPos.lon, f.lat, f.lon);
     lastPos = { lat: f.lat, lon: f.lon };
-    if (map) {
+    // Karte nur anfassen, wenn sie zu sehen ist und sich die Position wirklich geändert hat (spart Akku)
+    if (map && kp.view() === "map-view" && (!drawn || drawn.h !== heading || KP.haversine(drawn.lat, drawn.lon, f.lat, f.lon) > 1.5)) {
+      drawn = { lat: f.lat, lon: f.lon, h: heading };
       if (!map.hasLayer(me)) me.addTo(map);
       me.setLatLng([f.lat, f.lon]);
       const el = me.getElement();
@@ -322,10 +336,16 @@
   document.addEventListener("kp:view", (e) => {
     $("app").className = "v-" + e.detail;
     if (e.detail !== "map-view") return;
-    initMap();
-    if (map) { setTimeout(() => map.invalidateSize(), 50); drawSegments(); }
+    loadLeaflet().then(() => {
+      initMap();
+      if (map) { drawn = null; setTimeout(() => { map.invalidateSize(); const p = kp.fix(); if (p && follow && !firstFix) map.setView([p.lat, p.lon], map.getZoom(), { animate: false }); }, 50); drawSegments(); }
+    }).catch((err) => kp.logErr("Karte", err));
   });
+  setTimeout(() => loadLeaflet().catch(() => {}), 1500);
   kp.hooks.push(update);
-  kp.onSegs(drawSegments);
+  // viele Segmente kurz nacheinander: nur einmal neu zeichnen, und nur wenn die Karte zu sehen ist
+  let segDraw = null;
+  kp.onSegs(() => { if (!map || segDraw) return; segDraw = setTimeout(() => { segDraw = null; drawSegments(); }, 300); });
+  kp.awake.push(() => !!route);
   window.__nav = { navigateTo, loadGpx, route: () => route, state: () => ({ prog, off, offCount }) };
 })();

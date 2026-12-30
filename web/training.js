@@ -209,5 +209,6 @@
   if (run && !cur()) run = null;
   if (run) run.paused = true;       // nach Neuladen: pausiert fortsetzen
   renderList(); render();
+  kp.awake.push(() => !!run && !run.paused);
   window.__train = { parseText, parseZwo, add, start, plan: () => plan, run: () => run, watts };
 })();

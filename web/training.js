@@ -315,7 +315,9 @@
       const attach = async () => {
         const g = await dev.gatt.connect(), fm = await g.getPrimaryService(0x1826);
         let src = "Leistung vom Trainer";
-        try { const ch = await (await g.getPrimaryService(0x1818)).getCharacteristic(0x2a63); await ch.startNotifications(); ch.addEventListener("characteristicvaluechanged", kp.onPower); }
+        // Ist schon ein Powermeter am Rad verbunden (z. B. beim KICKR ROLLR), zählt nur der – sonst würden sich zwei Quellen mischen.
+        if (kp.power() != null) src = "Leistung von deinem Powermeter";
+        else try { const ch = await (await g.getPrimaryService(0x1818)).getCharacteristic(0x2a63); await ch.startNotifications(); ch.addEventListener("characteristicvaluechanged", kp.onPower); }
         catch (e) { const ch = await fm.getCharacteristic(0x2ad2); await ch.startNotifications(); ch.addEventListener("characteristicvaluechanged", bikeData); }
         try { T.cp = await fm.getCharacteristic(0x2ad9); await T.cp.startNotifications(); await T.cp.writeValue(Uint8Array.from([0x00])); T.on = true; src += ", Widerstand wird im Training automatisch gestellt"; }
         catch (e) { T.cp = null; T.on = false; src += ", Widerstand lässt sich nicht steuern"; }

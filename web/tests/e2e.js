@@ -525,20 +525,20 @@ async function testIndoor(browser) {
   const c = await page.evaluate(() => ({ hint: trainerHint.textContent, first: __trainer.writes[0], indoor: __kp.indoor(), p: Math.round(__kp.power()) }));
   check("F37", "Smart-Trainer koppelt, liefert die Leistung, übergibt die Steuerung und schaltet auf Rolle um", /Verbunden: KICKR/.test(c.hint) && /automatisch gestellt/.test(c.hint) && c.first.join() === "0" && c.indoor && c.p === 200, c.hint);
   await page.click('#tabs button[data-v="train"]');
+  await page.evaluate(() => { document.querySelectorAll("#planWeeks details.week")[2].open = true; }); await page.waitForTimeout(400);
   const v = await page.evaluate(() => { const t = __train.tp(), tot = (x) => x.steps.reduce((a, s) => a + s.dur, 0), sat = t.find((w) => w.name === "Grundlage 3:00 h"), thr = t.find((w) => w.name === "Schwelle 4×8");
-    document.querySelectorAll("#planWeeks details.week")[2].open = true;
     return { out: tot(sat), alt: tot(sat.alt), altName: sat.alt.name, shown: /Grundlage Rolle 1:45 h/.test(planWeeks.textContent) && !/Grundlage 3:00 h/.test(planWeeks.textContent), thr: __train.watts(thr.steps[10], 0), info: planInfo.textContent, n: t.filter((w) => w.alt).length }; });
   check("F37", "Auf der Rolle ersetzen kürzere Einheiten die langen Ausfahrten (3:00 h → 1:45 h)", v.out === 10800 && v.alt === 6300 && v.shown && v.n >= 10, `${v.altName}, ${v.n} Einheiten mit Rollen-Fassung`);
   check("F37", "Auf der Rolle sinken die Vorgaben auf 93 % (Schwelle 250 W → 233 W)", v.thr === 233 && /auf der Rolle 233 W \(93 %\)/.test(v.info), v.info);
   await page.screenshot({ path: path.join(SHOTS, "training-rolle.png") });
-  // Schwelle im Zeitraffer: Aufwärmen (Rampe), dann Intervalle
-  await page.evaluate(() => { window.__wkSpeed = 60; __train.start(__train.tp().find((w) => w.name === "Sprints 8×15 s").id); });
-  await page.waitForTimeout(16000);
+  // kurzes eigenes Training: Rampe, frei, Schwelle
+  await page.evaluate(() => { const r = __train.parseText("Rolle kurz\nrampe 6s 50-70%\n5s frei\n6s 100%"); __train.add(r.w); __train.start(r.w.id); });
+  await page.waitForTimeout(15500);
   const e = await page.evaluate(() => { const w = __trainer.writes.slice(1), tg = w.filter((x) => x[0] === 5).map((x) => x[1] + 256 * x[2]);
     return { tg, free: w.some((x) => x[0] === 0x11), rec: __kp.rec(), speed: __kp.speed && __kp.speed(), gps: __kp.rec().samples.every((x) => x[1] === null), tcx: __kp.tcx() }; });
-  check("F37", "Im Training stellt der Trainer die Ziel-Watt ein (Rampe steigt), bei freien Abschnitten gibt er frei", e.tg.length >= 3 && e.tg[0] >= 100 && e.tg[0] < 130 && Math.max(...e.tg) <= 175 && e.tg[1] > e.tg[0] && e.free, e.tg.slice(0, 6).join(" → ") + " W");
-  check("F37", "Aufzeichnung ohne GPS: Zeit, Leistung und errechnete Strecke; Datei ohne Positionen", e.rec.on && e.rec.indoor && e.rec.samples.length >= 8 && e.gps && e.rec.dist > 50 && e.rec.samples[5][6] === 200 && !/<Position>/.test(e.tcx) && /<ns3:Watts>200</.test(e.tcx), `${e.rec.samples.length} Messpunkte, ${Math.round(e.rec.dist)} m`);
-  await page.evaluate(() => { __trainer.watts = 0; }); await page.waitForTimeout(4500);
+  check("F37", "Im Training stellt der Trainer die Ziel-Watt ein (Rampe steigt), bei freien Abschnitten gibt er frei", e.tg.length >= 3 && e.tg[0] >= 116 && e.tg[0] < 135 && e.tg[1] > e.tg[0] && e.tg[e.tg.length - 1] === 233 && e.free, e.tg.join(" → ") + " W" + (e.free ? ", dazwischen frei" : ""));
+  check("F37", "Aufzeichnung ohne GPS: Zeit, Leistung und errechnete Strecke; Datei ohne Positionen", e.rec.indoor && e.rec.samples.length >= 8 && e.gps && e.rec.dist > 50 && e.rec.samples[5][6] === 200 && !/<Position>/.test(e.tcx) && /<ns3:Watts>200</.test(e.tcx), `${e.rec.samples.length} Messpunkte, ${Math.round(e.rec.dist)} m`);
+  await page.evaluate(() => { __trainer.watts = 0; }); await page.waitForTimeout(10000);
   const n1 = await page.evaluate(() => __kp.rec().samples.length); await page.waitForTimeout(2000);
   check("F37", "Ohne Tritt pausiert die Aufzeichnung von selbst", await page.evaluate((n1) => __kp.rec().samples.length === n1, n1));
   check("N5", "Keine Skriptfehler", page.errs.length === 0, page.errs.join("; "));

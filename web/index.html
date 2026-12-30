@@ -93,14 +93,29 @@
 
   /* Daten */
   #dash { padding:8px 12px 10px; gap:10px; user-select:none; -webkit-user-select:none; }
-  #dtop { display:flex; justify-content:space-between; align-items:center; color:var(--dim); font-size:14px; font-weight:600; padding:0 4px; }
-  #spdBox { text-align:center; padding:8px 0 10px; }
-  #spd { font-size:min(30vw, 21vh); font-weight:800; line-height:.95; font-variant-numeric:tabular-nums; letter-spacing:-.03em; }
-  #tiles { flex:1 1 auto; display:grid; grid-template-columns:1fr 1fr; grid-auto-rows:1fr; gap:10px; min-height:0; }
-  #tiles > div { display:flex; flex-direction:column; justify-content:center; align-items:center; padding:2px; }
-  #tiles .v { font-size:min(10.5vw, 6.4vh); font-weight:800; font-variant-numeric:tabular-nums; line-height:1.05; }
-  #tiles .lbl { font-size:11px; margin-top:2px; }
-  #komStrip { text-align:center; font-size:14px; font-weight:600; color:var(--dim); min-height:18px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #dtop { display:flex; justify-content:space-between; align-items:center; color:var(--dim); font-size:14px; font-weight:700; padding:0 4px; }
+  #sens { display:flex; align-items:center; gap:5px; }
+  #sens i { width:9px; height:9px; border-radius:50%; background:var(--line); margin-left:8px; }
+  #sens i.on { background:var(--grn); }
+  #spdBox { text-align:center; padding:6px 0 8px; }
+  #spd { font-size:min(30vw, 19vh); font-weight:800; line-height:.95; font-variant-numeric:tabular-nums; letter-spacing:-.03em; }
+  #dash .v small { font-size:.36em; font-weight:700; color:var(--dim); margin-left:3px; letter-spacing:0; }
+  #nowRow { flex:1.1 1 0; min-height:0; display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; }
+  #nowRow > div { display:flex; flex-direction:column; justify-content:center; align-items:center; padding:2px; }
+  #nowRow .v { font-size:min(11vw, 6.6vh); font-weight:800; font-variant-numeric:tabular-nums; line-height:1.05; white-space:nowrap; }
+  #nowRow .lbl, #tripBox .lbl { font-size:11px; margin-top:2px; }
+  #tripBox { flex:2 1 0; min-height:0; display:flex; flex-direction:column; padding:8px 12px 10px; }
+  #tripLbl { color:var(--accent); }
+  #tripMain { flex:1.4 1 0; min-height:0; display:grid; grid-template-columns:1fr 1fr; align-items:center; text-align:center; }
+  #tripMain .v { font-size:min(10.5vw, 6.2vh); font-weight:800; font-variant-numeric:tabular-nums; line-height:1.05; white-space:nowrap; }
+  #tripSub { flex:1 1 0; min-height:0; display:grid; grid-template-columns:1fr 1fr 1fr; align-items:center; text-align:center; border-top:1px solid var(--line); padding-top:6px; }
+  #tripSub b { display:block; font-size:min(6.4vw, 3.8vh); font-weight:800; font-variant-numeric:tabular-nums; line-height:1.1; }
+  #tripSub span { font-size:10px; font-weight:700; color:var(--dim); letter-spacing:.05em; text-transform:uppercase; }
+  #komChip { display:flex; align-items:center; gap:10px; width:100%; border:none; color:var(--fg); font-family:inherit; font-size:15px; font-weight:700; padding:11px 14px; text-align:left; }
+  #komChip svg { flex:0 0 auto; width:22px; height:22px; fill:none; stroke:var(--accent); stroke-width:2; stroke-linejoin:round; }
+  #komChip span { flex:1; min-width:0; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; line-height:1.25; }
+  #komChip i { flex:0 0 auto; font-style:normal; font-size:20px; color:var(--dim); line-height:1; }
+  #komChip.live { background:var(--accent); color:var(--accent-fg); } #komChip.live svg { stroke:var(--accent-fg); } #komChip.live i { color:var(--accent-fg); }
   #recBar { display:flex; gap:10px; }
   #recBar button { flex:1; border-radius:18px; border:none; background:var(--card); color:var(--fg); font-size:18px; font-weight:800; padding:14px 0; box-shadow:var(--shadow); }
   #recBtn.go { background:var(--accent); color:var(--accent-fg); }
@@ -138,6 +153,19 @@
   #komNext div { display:flex; justify-content:space-between; gap:10px; font-size:14px; font-weight:700; color:var(--dim); padding:6px 6px 0; }
   #komNext span:first-child { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
   #komNext span:last-child { white-space:nowrap; font-variant-numeric:tabular-nums; }
+  #kwSep { font-style:normal; }
+  /* Anfahrt: zuerst „wo und wann“, dann „wie viel treten“; Balken und Ist-Werte erst im Segment */
+  #ride.m-approach #komCard { order:-1; margin:8px 0 0; padding:12px 14px; }
+  #ride.m-approach #segname { order:-2; }
+  #ride.m-approach #komHead { flex-direction:column; align-items:flex-start; gap:4px; }
+  #ride.m-approach #komWhen { white-space:normal; width:100%; font-size:17px; color:var(--dim); }
+  #ride.m-approach #kwMain { display:block; font-size:min(15vw, 8vh); line-height:1; letter-spacing:-.02em; color:var(--fg); }
+  #ride.m-approach #kwSep { display:none; }
+  #ride.m-approach #target { font-size:min(26vw, 13vh); }
+  #ride.m-approach .gauge, #ride.m-approach #row, #ride.m-done .gauge, #ride.m-done #row,
+  #ride.m-idle .gauge, #ride.m-idle #row, #ride.m-idle #targetBox, #ride.m-idle #wind { display:none; }
+  #ride.m-idle #status { flex:1 1 auto; display:flex; align-items:center; justify-content:center; font-size:19px; line-height:1.4; padding:0 18px; color:var(--fg); }
+  #status:empty { display:none; }
   #status { text-align:center; font-size:15px; font-weight:700; color:var(--dim); margin-top:4px; min-height:20px; }
 
   /* Training */
@@ -240,7 +268,7 @@
     <div id="radarBox" class="card">
       <div id="radarHead"><span id="radarLbl"></span><span id="radarAgo"></span></div>
       <div id="radarCtl"><button id="radarPlay" aria-label="Verlauf abspielen">▶</button>
-        <input type="range" id="radarSlider" min="0" max="12" step="1" value="12" aria-label="Zeitpunkt des Regenradars"></div>
+        <input type="range" id="radarSlider" min="0" max="12" step="0.05" value="12" aria-label="Zeitpunkt des Regenradars"></div>
       <div id="radarEnds"><span id="radarFrom"></span><span id="radarTo"></span></div>
       <div id="radarLegend"></div>
       <div id="radarLegLbl"><span>leicht</span><span>mäßig</span><span>stark</span><span>Gewitter</span></div>
@@ -254,26 +282,33 @@
 </section>
 
 <section id="dash" class="view on">
-  <div id="dtop"><span id="clock">–:–</span><span id="sens">Sensoren: –</span><span id="gpsq">GPS –</span></div>
+  <div id="dtop"><span id="clock">–:–</span><span id="sens"><i id="sPow"></i>Leistung<i id="sHr"></i>Puls<i id="sGps"></i><span id="gpsq">GPS –</span></span></div>
   <div id="spdBox" class="card"><div id="spd">0.0</div><div class="lbl">km/h</div></div>
-  <div id="tiles">
-    <div class="card"><div class="v" id="dPow">–</div><div class="lbl">Leistung 3 s · W</div></div>
-    <div class="card"><div class="v" id="dHr">–</div><div class="lbl">Puls · bpm</div></div>
-    <div class="card"><div class="v" id="dCad">–</div><div class="lbl">Trittfrequenz</div></div>
-    <div class="card"><div class="v" id="dDist">0.00</div><div class="lbl">Distanz · km</div></div>
-    <div class="card"><div class="v" id="dTime">0:00:00</div><div class="lbl">Fahrzeit</div></div>
-    <div class="card"><div class="v" id="dAvg">–</div><div class="lbl">Ø km/h</div></div>
-    <div class="card"><div class="v" id="dAvgP">–</div><div class="lbl">Ø Leistung · W</div></div>
-    <div class="card"><div class="v" id="dElev">0</div><div class="lbl">Höhenmeter</div></div>
+  <div id="nowRow">
+    <div class="card"><div class="v"><span id="dPow">–</span><small>W</small></div><div class="lbl">Leistung</div></div>
+    <div class="card"><div class="v"><span id="dHr">–</span><small>bpm</small></div><div class="lbl">Puls</div></div>
+    <div class="card"><div class="v"><span id="dCad">–</span><small>rpm</small></div><div class="lbl">Trittfrequenz</div></div>
   </div>
-  <div id="komStrip"></div>
+  <div id="tripBox" class="card">
+    <div class="lbl" id="tripLbl">Fahrt</div>
+    <div id="tripMain">
+      <div><div class="v"><span id="dDist">0.00</span><small>km</small></div><div class="lbl">Distanz</div></div>
+      <div><div class="v" id="dTime">0:00:00</div><div class="lbl">Fahrzeit</div></div>
+    </div>
+    <div id="tripSub">
+      <div><b id="dAvg">–</b><span>Ø km/h</span></div>
+      <div><b id="dAvgP">–</b><span>Ø Watt</span></div>
+      <div><b id="dElev">0</b><span>Höhenmeter</span></div>
+    </div>
+  </div>
+  <button id="komChip" class="card"><svg viewBox="0 0 24 24"><path d="M5 20V8l4 3 3-6 3 6 4-3v12z"/></svg><span id="komStrip"></span><i>›</i></button>
   <div id="recBar"><button id="recBtn" class="go">Start</button><button id="saveBtn" style="display:none">Fahrt speichern</button></div>
 </section>
 
 <section id="ride" class="view">
   <div id="segname">KOM Pacer</div>
   <div id="targetBox" class="card">
-    <div class="lbl">Soll-Leistung jetzt · Watt</div>
+    <div class="lbl" id="targetLbl">Soll-Leistung jetzt · Watt</div>
     <div id="target">–</div>
     <div id="sub"></div>
   </div>
@@ -284,7 +319,7 @@
     <div class="card"><div class="v" id="rest">–</div><div class="lbl">Rest</div></div>
   </div>
   <div id="komCard" class="card">
-    <div id="komHead"><span id="komBadge"></span><span id="komWhen"></span></div>
+    <div id="komHead"><span id="komBadge"></span><span id="komWhen"><b id="kwMain"></b><i id="kwSep"></i><span id="kwRest"></span></span></div>
     <div id="komGrid">
       <div><b id="kLen">–</b><span>Länge</span></div>
       <div><b id="kGrade">–</b><span>Ø Steigung</span></div>

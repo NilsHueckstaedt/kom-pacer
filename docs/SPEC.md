@@ -37,6 +37,9 @@ Jede Anforderung hat eine Nummer; die Tests in `web/tests/e2e.js` nennen die Num
 | F25 | Workout abfahren: Ziel-Watt groß, gleicher Farbbalken, Countdown, Vorschau, Pause/Weiter/Beenden | Trainingsplan |
 | F26 | Training als erledigt markieren, Ø-Leistung gegen Ziel; Name geht an Strava | Trainingsplan |
 | F28 | Tempo, Leistung und Puls sind auf jedem Bildschirm sichtbar (Karte, Training, KOM, Menü; auf „Daten“ ohnehin) | „Leistung und Puls muss immer da sein“ |
+| F29 | Legende zum Regenradar (leicht – mäßig – stark – Gewitter) | „für das Regenradar Legende bauen“ |
+| F30 | Zeitleiste zum Verschieben über die letzten zwei Stunden, mit Abspielen | „Zeitleiste zum Verschieben“ |
+| F31 | KOM-Reiter zeigt immer den Namen des aktuellen bzw. nächsten KOM, Entfernung und Zeit bis zum Start, Kenndaten (Länge, Steigung, KOM-Zeit, nötige Leistung, Wind) und den übernächsten KOM; oben bleibt die Soll-Leistung | „live sehen, welcher KOM gleich kommt“ |
 | F27 | KOM-Segmente und KOM-Zeiten aus Strava laden – auch nie gefahrene | „müssen aus Strava importierbar sein“ |
 
 ### Nicht funktional
@@ -119,7 +122,7 @@ nachgebildeten Bluetooth-Sensoren und nachgebildeten Diensten. Mit `--online` zu
 | F8 | ja: virtueller Fahrer folgt der Anzeige und kommt 1 s unter KOM an; Modell gegen 21 echte Segmentzeiten: Abweichung im Median +1,3 %, im Einzelfall im Mittel rund 9 % | Praxis am Segment |
 | F11–F18 | ja; F11, F13, F17 auch gegen echte Dienste | Sprachansage, langer Druck auf die Karte, Verhalten bei schwachem Netz; die Zielsuche (Photon) war aus der Testumgebung nicht erreichbar |
 | F19–F21 | ja, mit nachgebildetem Strava | echte Anmeldung und echter Upload (braucht die Web-Adresse der App) |
-| F22–F26, F28 | ja | – |
+| F22–F26, F28–F31 | ja | – |
 | F27 | von Hand gegen echtes Strava geprüft | – |
 | N3, N5 | ja | – |
 | N1, N2, N4 | Sichtprüfung an Bildschirmfotos | am Lenker, in der Sonne, Akkulaufzeit |

@@ -37,14 +37,18 @@
   }
 
   // ---------- Segmente ----------
+  const built = new WeakMap(), segHooks = [];
   function rebuild() {
-    segs = rawSegs.map((r) => KP.buildSegment(r));
-    replan();
-    renderList();
+    segs = rawSegs.map((r) => { if (!built.has(r)) built.set(r, KP.buildSegment(r)); return built.get(r); });
+    if (curView === "setup") renderList();
+    for (const h of segHooks) { try { h(); } catch (e) {} }
   }
-  function replan() {
-    const e = env(), r = rider();
-    for (const s of segs) KP.optimisePacing(s.secs, s.kom - +cfg.margin, r, e);
+  // Die Leistungsverteilung wird erst gerechnet, wenn ein Segment wirklich ansteht (bei vielen Segmenten sonst zu träge)
+  function replan() { for (const s of segs) s._pk = null; }
+  function plan(seg, r, e) {
+    const k = [e.ws, e.wd, e.tc, e.pr, r.mass, r.cda, r.crr, r.windFactor, cfg.margin].join("|");
+    if (seg._pk !== k) { KP.optimisePacing(seg.secs, seg.kom - +cfg.margin, r, e); seg._pk = k; }
+    return seg;
   }
   const fmt = (s) => { s = Math.round(s); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
   function renderList() {
@@ -58,7 +62,7 @@
       const n = document.createElement("div"); n.className = "n";
       const b = document.createElement("b"); b.textContent = s.name;
       const sm = document.createElement("small");
-      sm.textContent = `${(s.total / 1000).toFixed(2)} km · KOM ${fmt(s.kom)} · ca. ${Math.round(st.avg)} W nötig`;
+      sm.textContent = `${(s.total / 1000).toFixed(2)} km · KOM ${fmt(s.kom)} · ca. ${Math.round(st.avg)} W nötig${rawSegs[i].auto ? " · automatisch" : ""}`;
       n.append(b, sm);
       const del = document.createElement("button"); del.textContent = "Löschen";
       del.onclick = () => { rawSegs.splice(i, 1); store.set("kp_segs", rawSegs); rebuild(); };
@@ -69,24 +73,37 @@
   const komSecs = (s) => String(s).replace("s", "").trim().split(":").reduce((a, p) => a * 60 + +p, 0);
   async function api(path, token) {
     const res = await fetch("https://www.strava.com/api/v3" + path, { headers: { Authorization: "Bearer " + token } });
-    if (res.status === 401) throw new Error("Strava lehnt den Token ab (abgelaufen?)");
-    if (res.status === 429) throw new Error("Strava-Limit erreicht, später erneut versuchen");
-    if (!res.ok) throw new Error("Strava-Fehler " + res.status);
+    if (!res.ok) {
+      const err = new Error(res.status === 401 ? "Strava lehnt den Token ab (abgelaufen?)" : res.status === 429 ? "Strava-Limit erreicht, später erneut versuchen" : "Strava-Fehler " + res.status);
+      err.code = res.status;
+      throw err;
+    }
     return res.json();
+  }
+  // Ein Segment samt KOM-Zeit und Höhenprofil holen; null, wenn es sich nicht eignet (gesperrt, ohne KOM-Zeit)
+  async function fetchSeg(id, token, auto) {
+    const d = await api(`/segments/${id}`, token);
+    const kom = d.xoms && d.xoms.kom ? komSecs(d.xoms.kom) : 0;
+    if (d.hazardous || !(kom > 0)) return null;
+    const st = await api(`/segments/${id}/streams?keys=latlng,distance,altitude&key_by_type=true`, token);
+    if (!st.latlng || !st.altitude || st.latlng.data.length < 2) return null;
+    const pts = st.latlng.data.map((p, i) => [+p[0].toFixed(6), +p[1].toFixed(6), +(+st.altitude.data[i]).toFixed(1)]);
+    const raw = { id: String(id), name: d.name, kom, dist: d.distance, pts, at: Date.now() };
+    if (auto) raw.auto = true;
+    return raw;
+  }
+  function putSeg(raw) {
+    rawSegs = rawSegs.filter((s) => s.id !== raw.id).concat(raw);
+    store.set("kp_segs", rawSegs);
+    rebuild();
   }
   async function loadSegments(ids, token) {
     let n = 0;
     for (const id of ids) {
       $("msg").textContent = `Lade Segment ${id} …`;
-      const d = await api(`/segments/${id}`, token);
-      const st = await api(`/segments/${id}/streams?keys=latlng,distance,altitude&key_by_type=true`, token);
-      const pts = st.latlng.data.map((p, i) => [p[0], p[1], st.altitude.data[i]]);
-      const raw = { id: String(id), name: d.name, kom: komSecs(d.xoms.kom), dist: d.distance, pts };
-      rawSegs = rawSegs.filter((s) => s.id !== raw.id).concat(raw);
-      n++;
+      const raw = await fetchSeg(id, token);
+      if (raw) { putSeg(raw); n++; }
     }
-    store.set("kp_segs", rawSegs);
-    rebuild();
     return n;
   }
   async function onLoad(starred) {
@@ -109,11 +126,90 @@
     } catch (e) { msg.className = "bad"; msg.textContent = e.message || "Laden fehlgeschlagen (Internet?)."; }
   }
 
+  // ---------- KOMs live aus Strava: Segmente rund um die Position automatisch laden ----------
+  let autoOn = store.get("kp_auto", true);
+  const A = { at: 0, lat: 0, lon: 0, busy: false, pause: 0, msg: "", more: false, skip: {} };
+  const RAD = Math.PI / 180, AUTO_MAX = 60, AUTO_PER_ROUND = 4;
+  const stravaOn = () => !!(window.__strava && window.__strava.connected());
+  const canAuto = () => stravaOn() || !!store.get("kp_token", "");
+  function autoDue() {
+    const now = Date.now();
+    if (!autoOn || A.busy || simTimer || now < A.pause || !fix || nowFn() - fix.t > 6000 || navigator.onLine === false || !canAuto()) return false;
+    if (!A.at) return true;
+    const moved = KP.haversine(A.lat, A.lon, fix.lat, fix.lon), age = now - A.at;
+    return moved > 1200 || (A.more && age > 120000) || (age > 600000 && moved > 200);
+  }
+  function autoStatus() {
+    if (!autoOn) return "";
+    if (!canAuto()) return "Strava im Menü verbinden – dann kommen die KOMs von selbst";
+    if (navigator.onLine === false) return "Kein Internet – KOM-Suche wartet";
+    return A.msg || (fix ? "Suche KOMs in der Nähe …" : "");
+  }
+  function renderAuto() {
+    $("autoKom").checked = autoOn;
+    $("autoMsg").textContent = autoOn ? autoStatus() || "Sucht, sobald GPS da ist." : "Aus – es gelten nur die unten geladenen Segmente.";
+  }
+  async function autoRound() {
+    A.busy = true;
+    const p = { lat: fix.lat, lon: fix.lon }, t0 = Date.now();
+    if (!segs.length) A.msg = "Suche KOMs in der Nähe …";
+    try {
+      const token = stravaOn() ? await window.__strava.token() : store.get("kp_token", "");
+      const box = (la, lo, rad) => { const dla = rad / 111320, dlo = rad / (111320 * Math.cos(la * RAD));
+        return [la - dla, lo - dlo, la + dla, lo + dlo].map((v) => v.toFixed(5)).join(","); };
+      // Strava liefert je Feld nur die zehn beliebtesten Segmente: ein kleines Feld um die Position, ein großes voraus
+      let cla = p.lat, clo = p.lon;
+      if (hdg != null && vS > 3) { cla += 1500 * Math.cos(hdg * RAD) / 111320; clo += 1500 * Math.sin(hdg * RAD) / (111320 * Math.cos(p.lat * RAD)); }
+      const found = new Map();
+      for (const b of [box(p.lat, p.lon, 1200), box(cla, clo, 3500)]) {
+        const j = await api(`/segments/explore?bounds=${b}&activity_type=riding`, token);
+        for (const s of j.segments || []) if (s.start_latlng) found.set(String(s.id), s);
+      }
+      const dist = (s) => KP.haversine(p.lat, p.lon, s.start_latlng[0], s.start_latlng[1]);
+      const known = new Map(rawSegs.map((s) => [s.id, s]));
+      // neue Segmente: die nächsten zuerst; sehr kurze und steile Abfahrten bleiben draußen
+      const todo = [...found.values()].filter((s) => !known.has(String(s.id)) && !A.skip[s.id] && s.distance >= 200 && !(s.avg_grade < -3)).sort((a, b) => dist(a) - dist(b));
+      let n = 0;
+      for (const s of todo.slice(0, AUTO_PER_ROUND)) {
+        let raw = null;
+        try { raw = await fetchSeg(s.id, token, true); } catch (e) { if (e.code !== 403 && e.code !== 404) throw e; }
+        if (raw) { putSeg(raw); n++; } else A.skip[s.id] = 1;
+      }
+      A.more = todo.length > AUTO_PER_ROUND;
+      // KOM-Zeiten der Segmente in der Nähe höchstens einmal am Tag auffrischen
+      const stale = [...found.values()].filter((s) => known.has(String(s.id)) && t0 - (known.get(String(s.id)).at || 0) > 86400000).sort((a, b) => dist(a) - dist(b));
+      for (const s of stale.slice(0, 2)) {
+        const old = known.get(String(s.id));
+        if (S.state === 1 && S.seg && S.seg.id === old.id) continue;
+        const d = await api(`/segments/${s.id}`, token), kom = d.xoms && d.xoms.kom ? komSecs(d.xoms.kom) : 0;
+        if (kom > 0) putSeg(Object.assign({}, old, { kom, name: d.name, at: Date.now() }));
+      }
+      // Speicher begrenzen: die am weitesten entfernten automatisch geladenen Segmente fallen weg
+      const autos = rawSegs.filter((s) => s.auto && !(S.seg && S.seg.id === s.id));
+      if (autos.length > AUTO_MAX) {
+        const far = (s) => KP.haversine(p.lat, p.lon, s.pts[0][0], s.pts[0][1]);
+        const drop = new Set(autos.sort((a, b) => far(b) - far(a)).slice(0, autos.length - AUTO_MAX));
+        rawSegs = rawSegs.filter((s) => !drop.has(s));
+        store.set("kp_segs", rawSegs);
+        rebuild();
+      }
+      A.msg = n ? `${n} KOM-Segment${n > 1 ? "e" : ""} aus Strava geladen` : found.size ? "KOMs in der Nähe sind geladen" : "Strava kennt hier kein Segment in der Nähe";
+      A.at = Date.now(); A.lat = p.lat; A.lon = p.lon;
+    } catch (e) {
+      const limit = e.code === 429, net = e instanceof TypeError;
+      A.pause = Date.now() + (limit ? 15 : 1) * 60000;
+      A.msg = limit ? "Strava-Limit erreicht – KOM-Suche macht 15 min Pause" : net ? "Kein Internet – KOM-Suche wartet" : e.message || "KOM-Suche fehlgeschlagen";
+    }
+    A.busy = false;
+    renderAuto();
+  }
+
   // ---------- Fahrt-Zustand ----------
   // state: 0 Anfahrt, 1 im Segment, 2 Ziel
   const S = { state: 0, seg: null, prevAlong: null, t0: 0, prog: 0, plan: null, endAt: 0, result: 0, toStart: null };
   let fix = null;                      // letzte Position {lat, lon, v, t, acc}
   let vS = 0, vPrev = null, accS = 0;  // geglättete Geschwindigkeit / Beschleunigung
+  let hdg = null;                      // Fahrtrichtung in Grad (aus den letzten Positionen)
   let blePower = null, bleAt = 0;
   let nowFn = () => Date.now();
 
@@ -123,6 +219,7 @@
       const dt = (t - fix.t) / 1000;
       v = dt > 0.2 ? KP.haversine(fix.lat, fix.lon, lat, lon) / dt : fix.v;
     }
+    if (fix && v > 1.5 && KP.haversine(fix.lat, fix.lon, lat, lon) > 3) hdg = KP.bearing(fix.lat, fix.lon, lat, lon);
     fix = { lat, lon, v: v || 0, t, acc: accuracy, alt: alt == null ? null : alt };
     if (!wx || t - wx.t > 5 * 60000 || KP.haversine(wx.lat, wx.lon, lat, lon) > 5000) fetchWeather(lat, lon);
   }
@@ -142,6 +239,7 @@
       vPrev = vS;
     } else { vS = 0; vPrev = null; }
     recStep(now, fresh);
+    if (autoDue()) autoRound();
     komTick();
     renderDash(now, fresh);
     autoView();
@@ -158,6 +256,12 @@
       need: KP.requiredPower(seg.kom - +cfg.margin, seg, 0, seg.total / seg.kom, r, e) };
     return seg._info;
   }
+  // Richtung zum Segmentstart: Pfeil relativ zur Fahrtrichtung (wenn man rollt) und Himmelsrichtung
+  const DIRS = ["N", "NO", "O", "SO", "S", "SW", "W", "NW"], ARROWS = ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"];
+  function dirTo(seg) {
+    const b = KP.bearing(fix.lat, fix.lon, seg.lat[0], seg.lon[0]), c = DIRS[Math.round(b / 45) % 8];
+    return hdg != null && vS > 2 ? ARROWS[Math.round(((b - hdg + 360) % 360) / 45) % 8] + " " + c : c;
+  }
   const fmtDist = (m) => (m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1).replace(".", ",") + " km" : Math.round(m / 10) * 10 + " m");
   // Die nächsten Segmente nach Entfernung zum Start (ohne das aktuelle)
   function upcoming(skip, n) {
@@ -167,7 +271,7 @@
   function komTick() {
     const now = nowFn(), r = rider(), e = env();
     const out = { target: null, sub: "", ist: null, delta: null, rest: null, status: "", name: "KOM Pacer", ratio: null };
-    if (!segs.length) { out.status = "Kein Segment geladen – Menü öffnen"; return render(out, e); }
+    if (!segs.length) { out.status = autoStatus() || (fix ? "Kein Segment geladen – Menü öffnen" : "Warte auf GPS …"); return render(out, e); }
     if (!fix || now - fix.t > 6000) {
       out.status = fix ? "GPS-Signal verloren …" : "Warte auf GPS …";
       if (!fix) { S.seg = S.seg || segs[0]; out.name = S.seg.name; return render(out, e); }
@@ -177,10 +281,15 @@
     if (S.state === 2 && now - S.endAt > 25000) { S.state = 0; S.prevAlong = null; }
 
     if (S.state === 0) {
-      let best = null, bd = Infinity;
-      for (const s of segs) { const d = KP.haversine(fix.lat, fix.lon, s.lat[0], s.lon[0]); if (d < bd) { bd = d; best = s; } }
+      // Nächster KOM: der nächstgelegene Start; während der Fahrt zählen Starts im Rücken bis zu 2,5-fach weiter
+      let best = null, bd = Infinity, br = Infinity;
+      for (const s of segs) {
+        const d = KP.haversine(fix.lat, fix.lon, s.lat[0], s.lon[0]);
+        const rk = d < 300 || hdg == null || vS < 2 ? d : d * (1 + 0.75 * (1 - Math.cos((KP.bearing(fix.lat, fix.lon, s.lat[0], s.lon[0]) - hdg) * RAD)));
+        if (rk < br) { br = rk; bd = d; best = s; }
+      }
       if (best !== S.seg) { S.seg = best; S.prevAlong = null; }
-      const seg = S.seg, rel = KP.lineRel(seg, fix.lat, fix.lon, false);
+      const seg = plan(S.seg, r, e), rel = KP.lineRel(seg, fix.lat, fix.lon, false);
       S.toStart = bd;
       if (S.prevAlong != null && S.prevAlong < 0 && rel.along >= 0 && rel.along < 60 && rel.cross < 35 && fix.v > 1.5) {
         // Startlinie überfahren
@@ -199,13 +308,13 @@
         out.target = p * seg.secs[0].f;
         out.sub = "Start-Leistung für " + seg.name;
         out.status = bd >= 1000 ? `Start in ${(bd / 1000).toFixed(1)} km` : `Start in ${Math.round(bd)} m`;
-        out.card = { badge: "Nächster KOM", when: `in ${fmtDist(bd)}` + (vS > 2 ? ` · ${fmt(bd / vS)} min` : ""), info: segInfo(seg, r, e), seg };
+        out.card = { badge: "Nächster KOM", when: `in ${fmtDist(bd)}` + (vS > 2 ? ` · ${fmt(bd / vS)} min` : "") + (bd > 30 ? ` · ${dirTo(seg)}` : ""), info: segInfo(seg, r, e), seg };
       }
       out.name = seg.name;
     }
 
     if (S.state === 1) {
-      const seg = S.seg, goal = seg.kom - +cfg.margin;
+      const seg = plan(S.seg, r, e), goal = seg.kom - +cfg.margin;
       const el = (now - S.t0) / 1000;
       const pr = KP.project(seg, fix.lat, fix.lon, S.prog);
       // auf dem Kurs: GPS-Projektion; sonst mit Geschwindigkeit weiterrechnen
@@ -394,6 +503,7 @@
   function recToggle() {
     if (!rec.on && !rec.samples.length) rec.start = Date.now();
     rec.on = !rec.on;
+    if (rec.on) { A.at = 0; A.pause = 0; }      // neue Fahrt: sofort KOMs in der Nähe aus Strava holen
     store.set("kp_rec", rec);
     startGps(); keepAwake();
     renderRecButtons();
@@ -461,7 +571,7 @@
     if (segs.length && S.seg && fresh) {
       if (S.state === 1) k = "Im Segment: " + S.seg.name;
       else if (S.toStart != null) k = `KOM-Start in ${S.toStart >= 1000 ? (S.toStart / 1000).toFixed(1) + " km" : Math.round(S.toStart) + " m"} · ${S.seg.name}`;
-    } else if (!segs.length) k = "Kein KOM-Segment geladen (Menü)";
+    } else if (!segs.length) k = autoStatus() || "Kein KOM-Segment geladen (Menü)";
     $("komStrip").textContent = k;
   }
 
@@ -478,7 +588,7 @@
   let simTimer = null;
   function startSim() {
     if (!segs.length) { $("msg").className = "bad"; $("msg").textContent = "Erst ein Segment laden."; return; }
-    const seg = segs[0], r = rider(), e = env();
+    const r = rider(), e = env(), seg = plan(segs[0], r, e);
     const b0 = seg.secs[0].b * Math.PI / 180, m2lat = 1 / 111320, m2lon = 1 / (111320 * seg.cosLat);
     let simT = Date.now(), pos = -120, v = seg.total / seg.kom, target = 250;
     nowFn = () => simT;
@@ -512,7 +622,7 @@
     curView = id;
     for (const v of document.querySelectorAll(".view")) v.classList.toggle("on", v.id === id);
     for (const b of document.querySelectorAll("#tabs button")) b.classList.toggle("on", b.dataset.v === id);
-    if (id === "setup") { fillForm(); renderList(); renderRecButtons(); }
+    if (id === "setup") { fillForm(); renderList(); renderRecButtons(); renderAuto(); }
     document.dispatchEvent(new CustomEvent("kp:view", { detail: id }));
   }
   const FIELDS = ["ftp", "weight", "bike", "cda", "crr", "margin", "wf", "mws", "mwd"];
@@ -536,6 +646,7 @@
   $("discard").onclick = discardRide;
   $("load").onclick = () => { readForm(); onLoad(false); };
   $("loadStar").onclick = () => { readForm(); onLoad(true); };
+  $("autoKom").onchange = () => { autoOn = $("autoKom").checked; store.set("kp_auto", autoOn); A.at = 0; A.pause = 0; A.msg = ""; renderAuto(); };
   $("sim").onclick = () => { readForm(); startSim(); };
   if (navigator.bluetooth) { $("ble").onclick = connectBle; $("bleHr").onclick = connectHr;
     $("bleHint").textContent = "Kurbel ein paar Umdrehungen drehen, damit der Powermeter aufwacht."; }
@@ -548,6 +659,6 @@
   renderRecButtons();
   startGps(); keepAwake();
   timer = setInterval(tick, 1000);
-  window.__kp = { S, tick, onFix, segs: () => segs, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
+  window.__kp = { S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
     power: () => live(blePower, bleAt, nowFn()), store, show };
 })();

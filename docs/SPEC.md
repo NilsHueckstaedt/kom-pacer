@@ -41,6 +41,7 @@ Jede Anforderung hat eine Nummer; die Tests in `web/tests/e2e.js` nennen die Num
 | F30 | Zeitleiste zum Verschieben über die letzten zwei Stunden, mit Abspielen | „Zeitleiste zum Verschieben“ |
 | F31 | KOM-Reiter zeigt immer den Namen des aktuellen bzw. nächsten KOM, Entfernung und Zeit bis zum Start, Kenndaten (Länge, Steigung, KOM-Zeit, nötige Leistung, Wind) und den übernächsten KOM; oben bleibt die Soll-Leistung | „live sehen, welcher KOM gleich kommt“ |
 | F27 | KOM-Segmente und KOM-Zeiten aus Strava laden – auch nie gefahrene | „müssen aus Strava importierbar sein“ |
+| F32 | KOMs live aus Strava: Sobald eine Fahrt läuft, lädt die App die Segmente rund um die Position und voraus von selbst (KOM-Zeit, Verlauf, Höhenprofil), zeigt den nächsten mit Richtung, Entfernung und nötiger Leistung, speichert sie für später und frischt KOM-Zeiten täglich auf; abschaltbar im Menü | „er muss sie sich quasi live aus Strava ziehen“ |
 
 ### Nicht funktional
 
@@ -124,5 +125,6 @@ nachgebildeten Bluetooth-Sensoren und nachgebildeten Diensten. Mit `--online` zu
 | F19–F21 | ja, mit nachgebildetem Strava | echte Anmeldung und echter Upload (braucht die Web-Adresse der App) |
 | F22–F26, F28–F31 | ja | – |
 | F27 | von Hand gegen echtes Strava geprüft | – |
+| F32 | ja, mit nachgebildetem Strava | echte Segmentsuche unterwegs (Strava liefert je Abfrage nur die zehn beliebtesten Segmente; Limit 100 Abfragen je 15 min) |
 | N3, N5 | ja | – |
 | N1, N2, N4 | Sichtprüfung an Bildschirmfotos | am Lenker, in der Sonne, Akkulaufzeit |

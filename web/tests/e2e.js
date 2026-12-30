@@ -111,7 +111,7 @@ async function testBikeComputerAndKom(browser) {
   check("F6", "Hinweis auf nächstes KOM-Segment mit Entfernung", /KOM-Start in \d+ m/.test(sawDash.strip), sawDash.strip);
   check("F28", "Leistung und Puls bleiben auf dem KOM-Bildschirm sichtbar", sawKom.live === "410/171", sawKom.live);
   const k = sawDash.kom;
-  check("F31", "KOM-Reiter vor dem Segment: Name, Entfernung und Zeit bis zum Start", /^Radbrücke/.test(k.name) && k.badge === "Nächster KOM" && /^in \d+ m · 0:\d\d min$/.test(k.when) && k.soll > 200, `${k.badge} ${k.when}`);
+  check("F31", "KOM-Reiter vor dem Segment: Name, Entfernung und Zeit bis zum Start", /^Radbrücke/.test(k.name) && k.badge === "Nächster KOM" && /^in \d+ m · 0:\d\d min · ↑ (N|NO|O|SO|S|SW|W|NW)$/.test(k.when) && k.soll > 200, `${k.badge} ${k.when}`);
   check("F31", "Daten zum nächsten KOM: Länge, Steigung, KOM-Zeit, nötige Leistung und Tempo", /^6\d0 m$/.test(k.len) && /^[+−]\d,\d %$/.test(k.grade) && k.kom === "0:57" && k.need > 300 && k.need < 650 && /Ø \d\d,\d km\/h nötig/.test(k.meta), `${k.len} · ${k.grade} · KOM ${k.kom} · ${k.need} W · ${k.meta}`);
   check("F31", "Der übernächste KOM steht darunter", /^Danach: Von der Kuh zum Reiher[\d, ]+km · KOM 1:12$/.test(k.next), k.next);
   check("F31", "Im Segment: gefahrene Zeit, KOM-Zeit und voraussichtliche Zielzeit", sawKom.badge === "Im Segment" && /^0:\d\d von 0:57 → Ziel 0:\d\d$/.test(sawKom.when), sawKom.when);
@@ -223,6 +223,73 @@ async function testNavigation(browser) {
   const g = await page.evaluate(() => ({ total: __nav.route().total, steps: __nav.route().steps.map((s) => [Math.round(s.d), s.text]) }));
   check("F18", "GPX-Route laden: Abbiegehinweis wird aus dem Verlauf erkannt", Math.abs(g.total - 700) < 10 && g.steps.length === 2 && Math.abs(g.steps[0][0] - 300) <= 20 && /Links/.test(g.steps[0][1]), JSON.stringify(g.steps));
   check("N5", "Keine Skriptfehler", page.errs.length === 0, page.errs.join("; "));
+  await ctx.close();
+}
+
+// KOMs live aus Strava: ohne ein einziges gespeichertes Segment losfahren
+async function testLiveKoms(browser) {
+  console.log("\nKOMs live aus Strava: automatisch laden, anzeigen, zwischenspeichern");
+  const raw = rawSeg("33088683"), other = rawSeg("7761614"), seg = KP.buildSegment(raw);
+  const b0 = seg.secs[0].b * Math.PI / 180, mLat = 1 / 111320, mLon = 1 / (111320 * seg.cosLat);
+  const at = (pos) => ({ latitude: seg.lat[0] + pos * Math.cos(b0) * mLat, longitude: seg.lon[0] + pos * Math.sin(b0) * mLon, accuracy: 5 });
+  const ex = (r, extra) => Object.assign({ id: +r.id, name: r.name, distance: r.dist, avg_grade: 0.4, start_latlng: [r.pts[0][0], r.pts[0][1]] }, extra);
+  const calls = { explore: [], detail: [], streams: [], auth: new Set() };
+  let limit = false;
+  const mock = async (page) => {
+    await offline(page, [[13, 52], [13.001, 52]]);
+    await page.route(/www\.strava\.com\/api\/v3\/segments/, (r) => {
+      const u = new (require("url").URL)(r.request().url()), m = u.pathname.match(/segments\/(\w+)(\/streams)?$/);
+      calls.auth.add(r.request().headers().authorization);
+      const json = (o) => r.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(o) });
+      if (limit) return r.fulfill({ status: 429, headers: { "access-control-allow-origin": "*" }, body: "{}" });
+      if (m[1] === "explore") { calls.explore.push(u.searchParams.get("bounds"));
+        return json({ segments: [ex(other), ex(raw), ex(raw, { id: 111, name: "Gesperrt" }), ex(raw, { id: 222, name: "Abfahrt", avg_grade: -6 }), ex(raw, { id: 333, name: "Kurz", distance: 90 })] }); }
+      const r0 = m[1] === raw.id ? raw : other;
+      if (m[2]) { calls.streams.push(m[1]); return json({ latlng: { data: r0.pts.map((p) => [p[0], p[1]]) }, altitude: { data: r0.pts.map((p) => p[2]) }, distance: { data: [] } }); }
+      calls.detail.push(m[1]);
+      json(m[1] === "111" ? { name: "Gesperrt", distance: 600, hazardous: true, xoms: { kom: "50s" } } : { name: r0.name, distance: r0.dist, hazardous: false, xoms: { kom: m[1] === raw.id ? "57s" : "1:12" } });
+    });
+  };
+  // 1) ohne Strava-Verbindung: klarer Hinweis statt leerer Anzeige
+  let { ctx, page } = await newPage(browser, at(-250));
+  await mock(page); await page.goto(URL); await page.waitForTimeout(2500);
+  const noConn = await txt(page, "komStrip");
+  check("F32", "Ohne Strava-Verbindung sagt die App, was fehlt (keine Abfrage)", /Strava im Menü verbinden/.test(noConn) && calls.explore.length === 0, noConn);
+  await ctx.close();
+  // 2) verbunden, kein Segment gespeichert: Fahrt starten
+  ({ ctx, page } = await newPage(browser, at(-250), { fn: () => { localStorage.setItem("kp_token", JSON.stringify("TOK")); }, arg: null }));
+  await mock(page); await page.goto(URL);
+  await page.click("#recBtn");
+  let pos = -250, seen = null;
+  for (let i = 0; i < 9; i++) { await ctx.setGeolocation(at(pos)); await page.waitForTimeout(1000); pos += 11; }
+  await page.click('#tabs button[data-v="ride"]');
+  seen = await page.evaluate(() => ({ n: __kp.segs().length, names: __kp.segs().map((s) => s.name), name: segname.textContent, badge: komBadge.textContent, when: komWhen.textContent,
+    need: +kNeed.textContent, kom: kKom.textContent, soll: +target.textContent, next: komNext.textContent, msg: __kp.auto().msg, drawn: document.querySelectorAll("#map path").length }));
+  await page.screenshot({ path: path.join(SHOTS, "kom-live.png") });
+  const box = calls.explore[0].split(",").map(Number);
+  check("F32", "Beim Start der Fahrt fragt die App Strava nach Segmenten rund um die Position", calls.explore.length === 2 && calls.auth.size === 1 && calls.auth.has("Bearer TOK") && box[0] < at(-250).latitude && box[2] > at(-250).latitude && box[1] < at(-250).longitude && box[3] > at(-250).longitude, `${calls.explore.length} Abfragen, Feld ${calls.explore[0]}`);
+  check("F32", "KOM-Zeit und Höhenprofil der gefundenen Segmente werden geladen; Gesperrtes, Abfahrten und Kurzes nicht", seen.n === 2 && calls.detail.slice().sort().join() === "111,33088683,7761614" && calls.streams.slice().sort().join() === "33088683,7761614", `${seen.names.join(" | ")} · ${seen.msg}`);
+  check("F32", "Der nächste KOM steht sofort da: Name, Entfernung, Richtung, KOM-Zeit, nötige Leistung", /^Radbrücke/.test(seen.name) && seen.badge === "Nächster KOM" && /^in \d+ m · 0:\d\d min · ↑ /.test(seen.when) && seen.kom === "0:57" && seen.need > 300 && seen.need < 650 && seen.soll > 200 && /^Danach: Von der Kuh zum Reiher/.test(seen.next), `${seen.name}: ${seen.when} · KOM ${seen.kom} · ${seen.need} W nötig · Soll ${seen.soll} W`);
+  // weiterfahren: das live geladene Segment wird gefahren wie ein von Hand geladenes
+  let inSeg = null;
+  for (let i = 0; i < 22 && !inSeg; i++) { await ctx.setGeolocation(at(pos)); await page.waitForTimeout(1000); pos += 11;
+    inSeg = await page.evaluate(() => (__kp.S.state === 1 ? { badge: komBadge.textContent, soll: +target.textContent } : null)); }
+  check("F32", "Überfahren der Startlinie startet das Pacing für das live geladene Segment", inSeg && inSeg.badge === "Im Segment" && inSeg.soll > 200, inSeg ? `Soll ${inSeg.soll} W` : "nicht gestartet");
+  // 3) neu laden: Segmente sind gespeichert, Strava wird nicht noch einmal nach Details gefragt
+  const before = calls.detail.length + calls.streams.length, exBefore = calls.explore.length;
+  await page.reload(); await page.waitForFunction(() => __kp.auto().at > 0, null, { timeout: 10000 });
+  const again = await page.evaluate(() => ({ n: __kp.segs().length, msg: __kp.auto().msg }));
+  check("F32", "Geladene Segmente bleiben gespeichert; bekannte werden nicht erneut abgerufen (schont das Strava-Limit)", again.n === 2 && calls.explore.length === exBefore + 2 && calls.detail.length + calls.streams.length === before + 1, `${again.msg}; ${calls.detail.length + calls.streams.length - before} Detailabruf (gesperrtes Segment)`);
+  check("N5", "Keine Skriptfehler", page.errs.length === 0, page.errs.join("; "));
+  await ctx.close();
+  // 4) Strava-Limit: Hinweis und Pause statt Dauerfeuer
+  limit = true; calls.explore.length = 0;
+  ({ ctx, page } = await newPage(browser, at(-250), { fn: () => { localStorage.setItem("kp_token", JSON.stringify("TOK")); }, arg: null }));
+  let hits = 0;
+  await mock(page); page.on("request", (q) => { if (/strava\.com\/api/.test(q.url())) hits++; });
+  await page.goto(URL); await page.waitForTimeout(5000);
+  const lim = await txt(page, "komStrip");
+  check("F32", "Bei erreichtem Strava-Limit: Hinweis und Pause, keine Wiederholung im Sekundentakt", /Strava-Limit erreicht/.test(lim) && hits === 1, `${lim} (${hits} Abfrage)`);
   await ctx.close();
 }
 
@@ -357,7 +424,7 @@ let URL;
   fs.mkdirSync(SHOTS, { recursive: true });
   const browser = await chromium.launch();
   const only = process.argv.find((a) => a.startsWith("--only="));
-  const tests = { kom: testKomSimulation, rad: testBikeComputerAndKom, nav: testNavigation, strava: testStrava, plan: testTraining };
+  const tests = { kom: testKomSimulation, rad: testBikeComputerAndKom, nav: testNavigation, live: testLiveKoms, strava: testStrava, plan: testTraining };
   try {
     for (const [k, t] of Object.entries(tests)) if (!only || only === "--only=" + k) await t(browser);
     if (ONLINE) await testOnline(browser);

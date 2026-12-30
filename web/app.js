@@ -71,14 +71,26 @@
   }
 
   const komSecs = (s) => String(s).replace("s", "").trim().split(":").reduce((a, p) => a * 60 + +p, 0);
-  async function api(path, token) {
+  // Strava-Abfrage. Lehnt Strava den Zugriffstoken ab, wird er einmal erneuert und die Abfrage wiederholt.
+  async function api(path, token, retried) {
+    const viaApp = !!(window.__strava && window.__strava.connected());
+    if (viaApp) token = await window.__strava.token();      // immer der aktuelle Token, auch nach einer Erneuerung
     const res = await fetch("https://www.strava.com/api/v3" + path, { headers: { Authorization: "Bearer " + token } });
-    if (!res.ok) {
-      const err = new Error(res.status === 401 ? "Strava lehnt den Token ab (abgelaufen?)" : res.status === 429 ? "Strava-Limit erreicht, später erneut versuchen" : "Strava-Fehler " + res.status);
-      err.code = res.status;
-      throw err;
+    if (res.ok) return res.json();
+    let why = "";
+    try { const j = await res.json(); why = (j.errors || []).map((x) => `${x.field} ${x.code}`).join(", "); } catch (e) {}
+    if (res.status === 401 && viaApp && !retried && !/permission/.test(why)) {
+      let fresh = null;
+      try { fresh = await window.__strava.token(token); } catch (e) {}
+      if (fresh) return api(path, fresh, true);
     }
-    return res.json();
+    let m = "Strava-Fehler " + res.status;
+    if (res.status === 429) m = "Strava-Limit erreicht, später erneut versuchen";
+    else if (res.status === 401 && /permission/.test(why)) m = "Strava-Erlaubnis fehlt – im Menü trennen und neu verbinden, dabei alle Haken gesetzt lassen";
+    else if (res.status === 401) m = viaApp ? "Strava-Verbindung ungültig – im Menü trennen und neu verbinden" : "Das Zugriffs-Token im Menü ist abgelaufen – Feld leeren und oben Strava verbinden";
+    const err = new Error(m + (why && res.status !== 429 ? ` (${why})` : ""));
+    err.code = res.status;
+    throw err;
   }
   // Ein Segment samt KOM-Zeit und Höhenprofil holen; null, wenn es sich nicht eignet (gesperrt, ohne KOM-Zeit)
   async function fetchSeg(id, token, auto) {

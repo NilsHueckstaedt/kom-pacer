@@ -18,9 +18,15 @@
     save();
   }
   // Gültigen Zugriffstoken liefern; läuft er in < 5 min ab, wird er erneuert
-  async function token() {
+  // rejected: ein Token, den Strava gerade abgelehnt hat – dann wird auf jeden Fall erneuert
+  let renewing = null;
+  async function token(rejected) {
     if (!connected()) throw new Error("Strava ist nicht verbunden");
-    if (!st.access || (st.exp || 0) - Date.now() / 1000 < 300) await tokenCall({ grant_type: "refresh_token", refresh_token: st.refresh });
+    if ((rejected && rejected === st.access) || !st.access || (st.exp || 0) - Date.now() / 1000 < 300) {
+      // nie zwei Erneuerungen gleichzeitig: Strava tauscht dabei auch den Erneuerungs-Token aus
+      if (!renewing) renewing = tokenCall({ grant_type: "refresh_token", refresh_token: st.refresh }).finally(() => { renewing = null; });
+      await renewing;
+    }
     return st.access;
   }
 
@@ -30,7 +36,7 @@
     st.state = Math.random().toString(36).slice(2);
     save();
     location.href = API + "/oauth/authorize?" + new URLSearchParams({ client_id: st.cid, redirect_uri: here(), response_type: "code",
-      approval_prompt: "auto", scope: "read,activity:write", state: st.state });
+      approval_prompt: "auto", scope: "read,read_all,activity:write", state: st.state });
   }
   // Rückkehr von der Strava-Anmeldeseite: ?code=…&scope=…
   async function handleReturn() {

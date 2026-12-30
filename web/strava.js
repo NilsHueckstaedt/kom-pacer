@@ -70,7 +70,8 @@
       fd.append("file", new Blob([kp.tcx()], { type: "application/xml" }), "fahrt.tcx");
       fd.append("data_type", "tcx");
       fd.append("external_id", "kompacer-" + start);
-      fd.append("trainer", "0");
+      fd.append("trainer", rec.indoor ? "1" : "0");
+      if (rec.indoor) fd.append("sport_type", "VirtualRide");
       if (rec.title) fd.append("name", rec.title);
       let res = await fetch(API + "/api/v3/uploads", { method: "POST", headers: { Authorization: "Bearer " + t }, body: fd });
       if (res.status === 401) throw new Error("Strava lehnt den Zugriff ab – bitte neu verbinden");

@@ -46,6 +46,7 @@ Jede Anforderung hat eine Nummer; die Tests in `web/tests/e2e.js` nennen die Num
 | F34 | Native iPhone-App (Ordner `app/`, Capacitor): lädt die Web-App von GitHub Pages, sodass ein einmaliger Bau genügt; Standort läuft im Hintergrund weiter, Powermeter und Pulsgurt koppeln direkt über Bluetooth, der Bildschirm bleibt über den nativen Dienst an | „Ich will am liebsten eine App dafür richtig auf meinem iPhone haben“ |
 | F35 | Radar-Rücklicht über Bluetooth (Garmin-Varia-kompatibles Radarprofil): Fahrzeuge von hinten erscheinen auf jeder Ansicht als Leiste am linken Rand mit Abstand; Warnton beim ersten Fahrzeug, rot und dreifacher Ton ab 60 km/h Annäherung, Entwarnung wenn frei; Probe-Knopf im Menü | „dass ich gewarnt werde wenn ein Auto kommt“ |
 | F36 | Eingebauter 12-Wochen-Trainingsplan ab dem ersten Montag im Januar: drei Blöcke (Grundlage, Aufbau, KOM-Schärfe) mit je einer Erholungswoche, über 20 verschiedene Einheiten mit Begründung, Vorgaben in Prozent der FTP; Trainings-Reiter zeigt die nächste Einheit, den Plan nach Wochen und eigene Trainings; FTP-Test schlägt neue FTP vor; Plan verschiebbar. Menü in vier Bereiche gegliedert | „Überlege dir einen Trainingsplan für mich ab Januar und integriere ihn mit verschiedenen Einheiten“, „Räum die App etwas auf“ |
+| F37 | Rollentrainer: Schalter „Auf der Rolle fahren“ – Aufzeichnung ohne GPS (Tempo und Strecke aus der Leistung, Pause ohne Tritt, Strava-Upload als Indoor-Fahrt), Vorgaben auf 93 % der FTP gesenkt (einstellbar), lange Ausfahrten durch kürzere Rollen-Einheiten ersetzt; Smart-Trainer über Bluetooth (FTMS) stellt den Widerstand auf die Ziel-Watt, Leistung bevorzugt vom Powermeter am Rad | „Mach den Plan auch für den Rollentrainer nutzbar“, „auf der Rolle schaffe ich nicht so viel Leistung“, „Wahoo KICKR ROLLR … Rennrad mit Powermeter“ |
 
 ### Nicht funktional
 
@@ -137,6 +138,7 @@ nachgebildeten Bluetooth-Sensoren und nachgebildeten Diensten. Mit `--online` zu
 | F34 | nur die Brücke, mit nachgebildeter App-Umgebung | Bau in Xcode, Verhalten auf dem echten iPhone (Hintergrund, Bluetooth, Strava-Anmeldung) |
 | F35 | ja, mit nachgebildeten Radardaten | ob das Sigma Reco 80 Link dieses Bluetooth-Profil spricht; Ton auf dem echten iPhone |
 | F36 | ja | ob Umfang und Härte zur tatsächlichen Form passen |
+| F37 | ja, mit nachgebildetem Trainer | Steuerung des echten KICKR ROLLR, Upload einer Fahrt ohne GPS zu Strava |
 | N3, N5 | ja | – |
 | N7, N8 | ja | Offline-Start auf dem iPhone (Safari und Home-Bildschirm) |
 | N9 | nein (nur über die übrigen Tests abgesichert) | tatsächlicher Akkuverbrauch auf dem iPhone |

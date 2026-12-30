@@ -47,6 +47,17 @@
     hunt: ["KOM-Jagd", "Freie Ausfahrt: Such dir auf der Karte zwei oder drei machbare KOMs und greif sie ausgeruht an. Dazwischen locker.",
       [rp(15, 45, 70), fr(90, "frei – KOMs angreifen, dazwischen locker"), ...CD(10)]],
   };
+  // Auf der Rolle sind drei Stunden Grundlage kaum durchzuhalten: kürzer, dafür mit Tempoblöcken und Frequenzwechseln.
+  const roll = (min, k, blk) => [rp(10, 45, 65), ...rpt(k, st(blk, 76, 82, "Tempo – zügig, aber noch gut zu halten"), st((min - 18 - k * blk) / k, 60, 68, "locker, 90–95 Umdrehungen")), ...CD(8)];
+  const ALT = {
+    ga90: ["Grundlage Rolle 1:00 h", "Kurze Ausdauer auf der Rolle mit zwei Tempoblöcken gegen die Eintönigkeit.", roll(60, 2, 8)],
+    ga120: ["Grundlage Rolle 1:15 h", "Ersetzt die lange Fahrt: kürzer, dafür mit Tempoblöcken – auf der Rolle rollt nichts von allein.", roll(75, 3, 8)],
+    ga150: ["Grundlage Rolle 1:30 h", "Ersetzt die lange Fahrt: kürzer, dafür mit Tempoblöcken – auf der Rolle rollt nichts von allein.", roll(90, 3, 10)],
+    ga180: ["Grundlage Rolle 1:45 h", "Die längste Einheit auf der Rolle. Ventilator an, Flasche in Reichweite.", roll(105, 3, 12)],
+    gaspr: ["Grundlage Rolle 1:30 h mit Antritten", "Ausdauer mit sechs kurzen Antritten.",
+      [rp(10, 45, 65), st(15, 62, 70), ...rpt(6, fr(0.25, "Sprint! Voll antreten"), st(7.75, 62, 70)), st(9, 62, 70), ...CD(8)]],
+    hunt: ["KOM-Probe auf der Rolle", "Statt der KOM-Jagd draußen: zwei lange und vier kurze Angriffe mit voller Erholung.", LIB.kom[2]],
+  };
   const PHASES = ["Grundlage", "Aufbau", "KOM-Schärfe"];
   // je Woche: Dienstag, Donnerstag, Samstag, Sonntag (freiwillig)
   const WEEKS = [["cad", "test", "ga120", "rec"], ["ss1", "cad", "ga150", "rec"], ["ss2", "spr", "ga180", "rec"], ["rec", "ss1", "ga120", null],
@@ -63,16 +74,27 @@
       if (!key) return;
       const d = new Date(start); d.setDate(d.getDate() + i * 7 + off[j]);
       const [name, why, steps] = LIB[key];
-      out.push({ id: `p${i + 1}-${j}`, name, why, date: iso(d), wk: i + 1, opt: j === 3, steps: steps.map((x) => Object.assign({}, x)) });
+      const w = { id: `p${i + 1}-${j}`, name, why, date: iso(d), wk: i + 1, opt: j === 3, steps: steps.map((x) => Object.assign({}, x)) };
+      if (ALT[key]) w.alt = { name: ALT[key][0], why: ALT[key][1], steps: ALT[key][2].map((x) => Object.assign({}, x)) };
+      out.push(w);
     }));
     return out;
   }
-  const TPV = 1;
+  const TPV = 2;
   let tp = kp.store.get("kp_tp", null);
-  if (!Array.isArray(tp) && kp.store.get("kp_tpv", 0) !== TPV) { tp = buildPlan(planStart()); kp.store.set("kp_tp", tp); kp.store.set("kp_tpv", TPV); }
+  if (kp.store.get("kp_tpv", 0) !== TPV) {      // neu anlegen oder auf den neuen Stand bringen; Termine und Erledigtes bleiben
+    if (!Array.isArray(tp) && !kp.store.get("kp_tpv", 0)) tp = buildPlan(planStart());
+    else if (Array.isArray(tp) && tp.length) tp = buildPlan(planStart()).map((w) => { const o = tp.find((x) => x.id === w.id); return o ? Object.assign(w, { date: o.date, done: o.done, result: o.result }) : w; });
+    kp.store.set("kp_tp", tp || []); kp.store.set("kp_tpv", TPV);
+  }
   if (!Array.isArray(tp)) tp = [];
   const find = (id) => plan.find((w) => w.id === id) || tp.find((w) => w.id === id);
-  const ftp = () => +kp.cfg().ftp || 250;
+  // Auf der Rolle gilt für manche Einheiten eine eigene Fassung
+  const eff = (w, alt) => (w && w.alt && (alt == null ? kp.indoor() : alt) ? Object.assign({}, w, w.alt) : w);
+  // Auf der Rolle liegt die Leistung meist 5–10 % unter draußen (Hitze, kein Fahrtwind, starres Rad): Vorgaben entsprechend senken.
+  let inPct = Math.min(100, Math.max(70, +kp.store.get("kp_inpct", 93) || 93));
+  const ftpOut = () => +kp.cfg().ftp || 250;
+  const ftp = () => Math.round(ftpOut() * (kp.indoor() ? inPct / 100 : 1));
   const today = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
   const mmss = (s) => { s = Math.max(0, Math.ceil(s)); return (s >= 3600 ? Math.floor(s / 3600) + ":" + String(Math.floor(s / 60) % 60).padStart(2, "0") : Math.floor(s / 60)) + ":" + String(s % 60).padStart(2, "0"); };
   const total = (w) => w.steps.reduce((a, s) => a + s.dur, 0);
@@ -160,7 +182,8 @@
     }
     return box;
   }
-  function card(w, td, big) {
+  function card(w0, td, big) {
+    const w = eff(w0);
     const c = document.createElement("div"); c.className = "wk card" + (w.date === td && !w.done ? " today" : "") + (w.done ? " done" : "") + (big ? " big" : "");
     const top = document.createElement("div"); top.className = "top";
     const n = document.createElement("div"); n.className = "n";
@@ -200,7 +223,7 @@
       const first = tp.reduce((a, w) => (w.date < a ? w.date : a), tp[0].date), mon = day(first); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7));
       const curWk = Math.floor((day(td) - mon) / (7 * 86400000)) + 1, nWk = Math.max(...tp.map((w) => w.wk)), done = tp.filter((w) => w.done).length;
       $("planInfo").textContent = (curWk < 1 ? `Startet am ${mon.toLocaleDateString("de-DE", { day: "numeric", month: "long" })}` : curWk > nWk ? "Plan abgeschlossen" : `Woche ${curWk} von ${nWk} · ${PHASES[Math.floor((curWk - 1) / 4)]}`)
-        + ` · ${done} von ${tp.length} Einheiten erledigt · berechnet mit FTP ${ftp()} W`;
+        + ` · ${done} von ${tp.length} Einheiten erledigt · berechnet mit FTP ${ftpOut()} W` + (kp.indoor() ? `, auf der Rolle ${ftp()} W (${inPct} %)` : "");
       const show = openWk || Math.min(nWk, Math.max(1, curWk));
       for (let k = 1; k <= nWk; k++) {
         const ws = tp.filter((w) => w.wk === k); if (!ws.length) continue;
@@ -209,7 +232,7 @@
         const sum = document.createElement("summary");
         const t = document.createElement("b"); t.textContent = `Woche ${k}` + (k % 4 === 0 ? " · Erholung" : "");
         const m = document.createElement("span");
-        m.textContent = `${a.getDate()}.${a.getMonth() + 1}.–${b.getDate()}.${b.getMonth() + 1}. · ${PHASES[Math.floor((k - 1) / 4)]} · ${hrs(ws.filter((w) => !w.opt).reduce((x, w) => x + total(w), 0))} · ${ws.filter((w) => w.done).length}/${ws.length} ✓`;
+        m.textContent = `${a.getDate()}.${a.getMonth() + 1}.–${b.getDate()}.${b.getMonth() + 1}. · ${PHASES[Math.floor((k - 1) / 4)]} · ${hrs(ws.filter((w) => !w.opt).reduce((x, w) => x + total(eff(w)), 0))} · ${ws.filter((w) => w.done).length}/${ws.length} ✓`;
         sum.append(t, m); d.append(sum);
         d.addEventListener("toggle", () => { if (d.open) { openWk = k; if (!d.dataset.f) { d.dataset.f = 1; ws.forEach((w) => d.append(card(w, td))); } } });
         if (d.open) { d.dataset.f = 1; ws.forEach((w) => d.append(card(w, td))); }
@@ -228,16 +251,16 @@
   // ---------- Workout fahren ----------
   let run = kp.store.get("kp_run", null);   // {id, i, t, paused, sum, n, tsum}
   let last = 0;
-  const cur = () => (run ? find(run.id) : null);
+  const cur = () => (run ? eff(find(run.id), !!run.alt) : null);
   function speak(t) {
     if (!kp.store.get("kp_voice", true) || !window.speechSynthesis) return;
     try { const u = new SpeechSynthesisUtterance(t); u.lang = "de-DE"; speechSynthesis.speak(u); } catch (e) {}
   }
   const announce = (s) => speak(s.free ? (s.n ? s.n.replace(/ –.*/, "") + ", " + (s.dur < 60 ? s.dur + " Sekunden" : Math.round(s.dur / 60) + " Minuten") : `${mmss(s.dur)} frei fahren`) : s.dur < 60 ? `${s.dur} Sekunden mit ${watts(s, 0)} Watt` : `${Math.round(s.dur / 60) || 1} ${s.dur < 90 ? "Minute" : "Minuten"} mit ${watts(s, 0)} Watt`);
   function start(id) {
-    const w = find(id);
+    const w = eff(find(id));
     if (!w) return;
-    run = { id, i: 0, t: 0, paused: false, sum: 0, n: 0, tsum: 0 };
+    run = { id, i: 0, t: 0, paused: false, sum: 0, n: 0, tsum: 0, alt: kp.indoor() };
     last = Date.now();
     const rec = kp.rec();
     if (!rec.on) kp.recToggle();
@@ -246,18 +269,18 @@
     render();
   }
   function finish(completed) {
-    const w = cur();
+    const w = run ? find(run.id) : null;
     if (w && completed) {
       w.done = today();
       if (run.n) w.result = { avg: Math.round(run.sum / run.n), target: Math.round(run.tsum / run.n) };
       save(); speak("Training geschafft");
     }
-    const test = completed && run.tn >= 600 ? Math.round(0.95 * run.ts / run.tn) : 0;
-    run = null; kp.store.set("kp_run", null);
+    const roll = !!(run && run.alt), raw = completed && run.tn >= 600 ? 0.95 * run.ts / run.tn : 0, test = Math.round(roll ? raw / (inPct / 100) : raw);
+    run = null; kp.store.set("kp_run", null); T.at = 0; ergSet(null);
     render(); renderList();
     if (w && completed) msg(`„${w.name}“ erledigt.` + (w.result ? ` Ø ${w.result.avg} W bei Ziel ${w.result.target} W.` : ""), "ok");
     const fb = $("ftpSet");
-    if (test > 80 && test < 600) { msg(`FTP-Test geschafft: Ø ${Math.round(test / 0.95)} W über 20 Minuten → neue FTP ${test} W (bisher ${ftp()} W).`, "ok");
+    if (test > 80 && test < 600) { msg(`FTP-Test geschafft: Ø ${Math.round(raw / 0.95)} W über 20 Minuten → neue FTP ${test} W` + (roll ? ` (auf der Rolle ${Math.round(raw)} W, umgerechnet mit ${inPct} %)` : "") + `, bisher ${ftpOut()} W.`, "ok");
       fb.style.display = ""; fb.textContent = `FTP auf ${test} W setzen`;
       fb.onclick = () => { $("ftp").value = test; $("ftp").dispatchEvent(new Event("change")); fb.style.display = "none"; msg(`FTP ist jetzt ${test} W. Alle Einheiten rechnen damit.`, "ok"); renderList(); }; }
     else fb.style.display = "none";
@@ -269,6 +292,48 @@
     announce(w.steps[run.i]);
     return true;
   }
+  // ---------- Smart-Trainer (Bluetooth FTMS): Widerstand folgt der Ziel-Leistung ----------
+  const T = { cp: null, name: "", sent: null, at: 0, on: false };
+  const ctl = (bytes) => { if (!T.cp) return Promise.resolve(); return T.cp.writeValue(Uint8Array.from(bytes)).catch(() => {}); };
+  function ergSet(w) {          // w = Watt, null = frei fahren (leichte Steigung, Leistung über Gang und Tritt)
+    if (!T.on) return;
+    const now = Date.now();
+    if (w === T.sent || (w != null && T.sent != null && Math.abs(w - T.sent) < 3 && now - T.at < 5000) || now - T.at < 900) return;
+    T.sent = w; T.at = now;
+    if (w == null) ctl([0x11, 0, 0, 100, 0, 40, 51]); else ctl([0x05, w & 255, (w >> 8) & 255]);
+  }
+  function bikeData(ev) {       // Indoor Bike Data: Leistung und Trittfrequenz, falls der Trainer keinen Powermeter-Dienst hat
+    const dv = ev.target.value, f = dv.getUint16(0, true); let o = 2, rpm = null;
+    if (!(f & 1)) o += 2; if (f & 2) o += 2;
+    if (f & 4) { rpm = dv.getUint16(o, true) / 2; o += 2; } if (f & 8) o += 2; if (f & 16) o += 3; if (f & 32) o += 2;
+    if (f & 64 && dv.byteLength >= o + 2) kp.feedPower(dv.getInt16(o, true), rpm);
+  }
+  async function trainerConnect() {
+    const hint = $("trainerHint");
+    try {
+      const dev = await navigator.bluetooth.requestDevice({ filters: [{ services: [0x1826] }], optionalServices: [0x1818] });
+      const attach = async () => {
+        const g = await dev.gatt.connect(), fm = await g.getPrimaryService(0x1826);
+        let src = "Leistung vom Trainer";
+        // Ist schon ein Powermeter am Rad verbunden (z. B. beim KICKR ROLLR), zählt nur der – sonst würden sich zwei Quellen mischen.
+        if (kp.power() != null) src = "Leistung von deinem Powermeter";
+        else try { const ch = await (await g.getPrimaryService(0x1818)).getCharacteristic(0x2a63); await ch.startNotifications(); ch.addEventListener("characteristicvaluechanged", kp.onPower); }
+        catch (e) { const ch = await fm.getCharacteristic(0x2ad2); await ch.startNotifications(); ch.addEventListener("characteristicvaluechanged", bikeData); }
+        try { T.cp = await fm.getCharacteristic(0x2ad9); await T.cp.startNotifications(); await T.cp.writeValue(Uint8Array.from([0x00])); T.on = true; src += ", Widerstand wird im Training automatisch gestellt"; }
+        catch (e) { T.cp = null; T.on = false; src += ", Widerstand lässt sich nicht steuern"; }
+        T.name = dev.name || "Trainer"; T.sent = null; T.at = 0;
+        hint.textContent = `Verbunden: ${T.name} · ${src}.`;
+        if (!kp.indoor()) { kp.setIndoor(true); $("indoor").checked = true; renderList(); }
+      };
+      dev.addEventListener("gattserverdisconnected", async () => {
+        T.on = false; T.cp = null; hint.textContent = "Trainer getrennt – verbinde neu …";
+        for (let i = 0; i < 40; i++) { try { await attach(); return; } catch (e) { await new Promise((r) => setTimeout(r, 3000)); } }
+        hint.textContent = "Trainer getrennt.";
+      });
+      await attach();
+    } catch (e) { if (!e || e.name !== "NotFoundError") hint.textContent = "Verbindung nicht möglich: " + (e.message || e); }
+  }
+
   function tick() {
     const now = Date.now(), dt = Math.min(5, (now - last) / 1000) * (window.__wkSpeed || 1);
     last = now;
@@ -278,6 +343,7 @@
     if (!run.paused) {
       run.t += dt;
       const s = w.steps[run.i], tg = watts(s, run.t), p = kp.power();
+      ergSet(tg);
       if (tg != null && p != null) { run.sum += p; run.tsum += tg; run.n++; }
       if (s.test && p != null) { run.ts = (run.ts || 0) + p * dt; run.tn = (run.tn || 0) + dt; }
       while (run && run.t >= w.steps[run.i].dur) { const over = run.t - w.steps[run.i].dur; if (!next()) return; run.t = over; }
@@ -321,7 +387,13 @@
   $("tpShift").onclick = () => { for (const w of tp) if (!w.done) { const d = day(w.date); d.setDate(d.getDate() + 7); w.date = iso(d); } save(); openWk = null; renderList(); msg("Alle offenen Einheiten um eine Woche verschoben.", "ok"); };
   $("tpDrop").onclick = () => { if (!confirm("Den Trainingsplan wirklich entfernen? Eigene Trainings bleiben.")) return; tp = []; kp.store.set("kp_tpv", TPV); save(); renderList(); };
   $("tpLoad").onclick = () => { tp = buildPlan(planStart()); save(); openWk = null; renderList(); msg("Trainingsplan geladen.", "ok"); };
-  $("wkPause").onclick = () => { run.paused = !run.paused; render(); };
+  $("wkPause").onclick = () => { run.paused = !run.paused; if (run.paused) { T.at = 0; ergSet(null); } render(); };
+  $("inPct").value = inPct;
+  $("inPct").onchange = () => { inPct = Math.min(100, Math.max(70, parseFloat($("inPct").value.replace(",", ".")) || 93)); $("inPct").value = inPct; kp.store.set("kp_inpct", inPct); renderList(); };
+  $("indoor").checked = kp.indoor();
+  $("indoor").onchange = () => { kp.setIndoor($("indoor").checked); openWk = null; renderList(); };
+  if (navigator.bluetooth) $("bleTrainer").onclick = trainerConnect;
+  else { $("bleTrainer").disabled = true; $("bleTrainer").style.opacity = 0.4; $("trainerHint").textContent = "Koppeln geht nur in der iPhone-App (oder in Bluefy)."; }
   $("wkSkip").onclick = () => { if (next()) render(); };
   $("wkStop").onclick = () => finish(false);
   document.addEventListener("kp:view", (e) => { if (e.detail === "train") { renderList(); render(); } });
@@ -332,5 +404,5 @@
   if (run) run.paused = true;       // nach Neuladen: pausiert fortsetzen
   renderList(); render();
   kp.awake.push(() => !!run && !run.paused);
-  window.__train = { parseText, parseZwo, add, start, tp: () => tp, plan: () => plan, run: () => run, watts };
+  window.__train = { erg: () => T, parseText, parseZwo, add, start, tp: () => tp, plan: () => plan, run: () => run, watts };
 })();

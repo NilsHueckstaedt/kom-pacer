@@ -419,6 +419,17 @@
     const b = KP.bearing(fix.lat, fix.lon, seg.lat[0], seg.lon[0]), c = DIRS[Math.round(b / 45) % 8];
     return hdg != null && vS > 2 ? ARROWS[Math.round(((b - hdg + 360) % 360) / 45) % 8] + " " + c : c;
   }
+  // Kurzübersicht zu einem Segment (für die Karte): was der KOM verlangt und ob das zur eigenen Leistung passt.
+  // Eigene Höchstleistung über die Dauer t grob aus der FTP: P(t) = FTP + W′/t mit W′ = 20 kJ (typische anaerobe Reserve).
+  function segBrief(seg) {
+    const r = rider(), e = env(), i = segInfo(seg, r, e), t = Math.max(5, seg.kom - +cfg.margin), ftp = +cfg.ftp || 250;
+    const cap = t <= 3600 ? Math.min(5 * ftp, ftp + 20000 / t) : ftp * Math.pow(3600 / t, 0.07), q = i.need / cap;
+    const v = q <= 0.9 ? ["Machbar", "ok"] : q <= 1 ? ["Knapp machbar – alles geben", "warn"] : q <= 1.12 ? ["Sehr schwer – nur mit Rückenwind oder Windschatten", "warn"] : ["Derzeit außer Reichweite", "bad"];
+    return { name: seg.name, len: fmtDist(i.len), grade: (i.grade >= 0 ? "+" : "−") + Math.abs(i.grade * 100).toFixed(1).replace(".", ",") + " %", kom: fmt(seg.kom),
+      kmh: i.kmh.toFixed(1).replace(".", ","), need: Math.round(i.need), cap: Math.round(cap), pct: Math.round(q * 100), verdict: v[0], cls: v[1],
+      wind: Math.abs(i.hw) >= 0.3 ? (i.hw > 0 ? `Gegenwind ${i.hw.toFixed(1).replace(".", ",")} m/s` : `Rückenwind ${(-i.hw).toFixed(1).replace(".", ",")} m/s`) : "kaum Wind",
+      lat: seg.lat[0], lon: seg.lon[0] };
+  }
   const fmtDist = (m) => (m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1).replace(".", ",") + " km" : Math.round(m / 10) * 10 + " m");
   // Die nächsten Segmente nach Entfernung zum Start (ohne das aktuelle)
   function upcoming(skip, n) {
@@ -887,6 +898,6 @@
       toast("Neue Version verfügbar – hier tippen zum Aktualisieren.", () => { flush(); location.reload(); });
     });
   }
-  window.__kp = { awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
+  window.__kp = { segBrief, awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
     power: () => live(blePower, bleAt, nowFn()), store, show };
 })();

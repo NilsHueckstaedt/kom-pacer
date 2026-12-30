@@ -26,6 +26,7 @@
     map = L.map("map", { zoomControl: false }).setView(f ? [f.lat, f.lon] : [52.4, 13.06], f ? 16 : 12);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
     map.attributionControl.setPrefix(false);
+    map.on("click", hideSeg);
     map.on("dragstart", () => { follow = false; $("locBtn").classList.remove("on"); });
     map.on("contextmenu", (e) => navigateTo({ name: "Markierter Punkt", lat: e.latlng.lat, lon: e.latlng.lng }));
     me = L.marker([0, 0], {
@@ -43,12 +44,34 @@
     if (segLayer) segLayer.remove();
     segLayer = L.layerGroup().addTo(map);
     for (const s of kp.segs()) {
-      L.polyline(s.lat.map((la, i) => [la, s.lon[i]]), { color: "#8b5cf6", weight: 6, opacity: 0.75 }).addTo(segLayer);
-      L.circleMarker([s.lat[0], s.lon[0]], { radius: 7, color: "#fff", weight: 2, fillColor: "#8b5cf6", fillOpacity: 1 })
-        .bindTooltip("KOM: " + s.name).addTo(segLayer);
+      const pts = s.lat.map((la, i) => [la, s.lon[i]]), open = (ev) => { L.DomEvent.stop(ev); showSeg(s); };
+      L.polyline(pts, { color: "#8b5cf6", weight: 6, opacity: 0.75, interactive: false }).addTo(segLayer);
+      L.polyline(pts, { color: "#8b5cf6", weight: 26, opacity: 0 }).on("click", open).addTo(segLayer);     // breite Tippfläche
+      L.circleMarker([s.lat[0], s.lon[0]], { radius: 7, color: "#fff", weight: 2, fillColor: "#8b5cf6", fillOpacity: 1 }).on("click", open).addTo(segLayer);
     }
   }
 
+  // Tipp auf ein Segment: Kurzübersicht – wie schnell, wie viel Leistung, machbar?
+  let segShown = null, segMark = null;
+  function hideSeg() { $("segSheet").style.display = "none"; segShown = null; if (segMark) { segMark.remove(); segMark = null; } }
+  function showSeg(seg) {
+    const b = kp.segBrief(seg), box = $("segSheet"), el = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; x.textContent = text; box.append(x); return x; };
+    box.textContent = "";
+    const x = el("button", "x", "×"); x.setAttribute("aria-label", "Schließen"); x.onclick = hideSeg;
+    el("b", "t", b.name);
+    el("div", "row", `${b.len} · ${b.grade} · KOM ${b.kom}`);
+    const g = el("div", "grid", "");
+    for (const [v, l] of [[b.kmh, "Ø km/h nötig"], [b.need, "Ø Watt nötig"], [b.cap, "dein Maximum"]]) { const c = document.createElement("div"), n = document.createElement("b"), t = document.createElement("span"); n.textContent = v; t.textContent = l; c.append(n, t); g.append(c); }
+    el("div", "verdict " + b.cls, `${b.verdict} (${b.pct} % deiner Leistung)`);
+    el("div", "note", `Mit ${b.wind}. Dein Maximum über ${b.kom} ist aus der FTP geschätzt.`);
+    const go = el("button", "", "Zum Start navigieren");
+    go.onclick = () => { hideSeg(); navigateTo({ name: "Start: " + b.name, lat: b.lat, lon: b.lon }); };
+    box.style.display = "block";
+    // gewähltes Segment hervorheben
+    if (segMark) segMark.remove();
+    segMark = L.polyline(seg.lat.map((la, i) => [la, seg.lon[i]]), { color: "#f59e0b", weight: 8, opacity: 0.95, interactive: false }).addTo(map);
+    segShown = seg;
+  }
   function drawRoute() {
     if (!map) return;
     if (routeLine) routeLine.remove();

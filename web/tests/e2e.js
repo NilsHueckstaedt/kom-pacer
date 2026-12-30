@@ -407,6 +407,30 @@ async function testRobust(browser) {
   await ctx.close();
 }
 
+// Tipp auf ein Segment in der Karte: Kurzübersicht
+async function testSegPopup(browser) {
+  console.log("\nKarte: Kurzübersicht beim Tipp auf ein KOM-Segment");
+  const raw = rawSeg("33088683");
+  const { ctx, page } = await newPage(browser, { latitude: raw.pts[0][0] - 0.002, longitude: raw.pts[0][1] }, { fn: (r) => { localStorage.setItem("kp_segs", JSON.stringify([r])); }, arg: raw });
+  await offline(page, [[13, 52], [13.001, 52]]);
+  await page.goto(URL);
+  await page.click('#tabs button[data-v="map-view"]');
+  await page.waitForSelector("#map path.leaflet-interactive", { state: "attached", timeout: 10000 });
+  await page.waitForTimeout(800);
+  await page.evaluate(() => { const p = [...document.querySelectorAll("#map path.leaflet-interactive")].pop(), b = p.getBoundingClientRect();
+    p.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: b.x + b.width / 2, clientY: b.y + b.height / 2 })); });
+  await page.waitForSelector("#segSheet .t", { timeout: 5000 }).catch(() => {});
+  const pop = await page.evaluate(() => { const b = document.querySelector("#segSheet"); return b && b.style.display !== "none" ? { t: b.querySelector(".t").textContent, row: b.querySelector(".row").textContent, nums: [...b.querySelectorAll(".grid b")].map((x) => x.textContent), verdict: b.querySelector(".verdict").textContent, cls: b.querySelector(".verdict").className } : null; });
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: path.join(SHOTS, "karte-kom-info.png") });
+  check("F33", "Tipp auf ein Segment zeigt Länge, KOM-Zeit, nötiges Tempo und nötige Leistung", pop && /^Radbrücke/.test(pop.t) && /^6\d0 m · [+−]\d,\d % · KOM 0:57$/.test(pop.row) && /^\d\d,\d$/.test(pop.nums[0]) && +pop.nums[1] > 300 && +pop.nums[1] < 650, pop ? `${pop.row} · ${pop.nums[0]} km/h · ${pop.nums[1]} W` : "keine Übersicht");
+  check("F33", "Einschätzung „machbar?“ aus nötiger Leistung und eigener Höchstleistung (FTP 250 → 607 W über 56 s)", pop && pop.nums[2] === "607" && /^(Machbar|Knapp machbar|Sehr schwer|Derzeit außer Reichweite).* \(\d+ % deiner Leistung\)$/.test(pop.verdict), pop ? pop.verdict : "");
+  await page.click("#segSheet button:last-child"); await page.waitForFunction(() => window.__nav.route(), null, { timeout: 10000 }).catch(() => {}); await page.waitForTimeout(600);
+  check("F33", "„Zum Start navigieren“ startet die Navigation zum Segmentstart", await page.evaluate(() => !!__nav.route() && segSheet.style.display === "none"));
+  check("N5", "Keine Skriptfehler", page.errs.length === 0, page.errs.join("; "));
+  await ctx.close();
+}
+
 async function testStrava(browser) {
   console.log("\nStrava: Anmeldung, Token-Erneuerung, Hochladen");
   const { ctx, page } = await newPage(browser, { latitude: 52.4, longitude: 13.06 });
@@ -538,7 +562,7 @@ let URL;
   fs.mkdirSync(SHOTS, { recursive: true });
   const browser = await chromium.launch();
   const only = process.argv.find((a) => a.startsWith("--only="));
-  const tests = { kom: testKomSimulation, rad: testBikeComputerAndKom, nav: testNavigation, live: testLiveKoms, robust: testRobust, strava: testStrava, plan: testTraining };
+  const tests = { kom: testKomSimulation, rad: testBikeComputerAndKom, nav: testNavigation, live: testLiveKoms, robust: testRobust, pop: testSegPopup, strava: testStrava, plan: testTraining };
   try {
     for (const [k, t] of Object.entries(tests)) if (!only || only === "--only=" + k) await t(browser);
     if (ONLINE) await testOnline(browser);

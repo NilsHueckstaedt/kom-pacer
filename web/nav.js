@@ -326,5 +326,6 @@
     if (map) { setTimeout(() => map.invalidateSize(), 50); drawSegments(); }
   });
   kp.hooks.push(update);
+  kp.onSegs(drawSegments);
   window.__nav = { navigateTo, loadGpx, route: () => route, state: () => ({ prog, off, offCount }) };
 })();

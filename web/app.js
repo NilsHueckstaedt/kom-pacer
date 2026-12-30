@@ -88,18 +88,85 @@
     if (res.status === 429) m = "Strava-Limit erreicht, später erneut versuchen";
     else if (res.status === 401 && /permission/.test(why)) m = "Strava-Erlaubnis fehlt – im Menü trennen und neu verbinden, dabei alle Haken gesetzt lassen";
     else if (res.status === 401) m = viaApp ? "Strava-Verbindung ungültig – im Menü trennen und neu verbinden" : "Das Zugriffs-Token im Menü ist abgelaufen – Feld leeren und oben Strava verbinden";
-    const err = new Error(m + (why && res.status !== 429 ? ` (${why})` : ""));
+    const what = /explore/.test(path) ? "Segmentsuche" : /streams/.test(path) ? "Höhenprofil" : /starred/.test(path) ? "Stern-Segmente" : "Segmentdaten";
+    const err = new Error(m + (res.status !== 429 ? ` [${what}${why ? ": " + why : ""}]` : ""));
     err.code = res.status;
     throw err;
+  }
+  let noStreams = false;
+  function decodePoly(str) {
+    const out = []; let i = 0, la = 0, lo = 0;
+    while (i < str.length) {
+      for (const k of [0, 1]) {
+        let r = 0, sh = 0, b;
+        do { b = str.charCodeAt(i++) - 63; r |= (b & 31) << sh; sh += 5; } while (b >= 32);
+        const dv = r & 1 ? ~(r >> 1) : r >> 1;
+        if (k) lo += dv; else la += dv;
+      }
+      out.push([la / 1e5, lo / 1e5]);
+    }
+    return out;
+  }
+  // Höhen für einen Verlauf: Geländemodell (Open-Meteo, höchstens 100 Punkte je Abfrage); ohne Netz gleichmäßige Steigung
+  async function withElevation(ll, d) {
+    if (ll.length < 2) return null;
+    const dist = [0];
+    for (let i = 1; i < ll.length; i++) dist.push(dist[i - 1] + KP.haversine(ll[i - 1][0], ll[i - 1][1], ll[i][0], ll[i][1]));
+    const total = dist[dist.length - 1] || 1, n = Math.min(100, Math.max(2, Math.round(total / 25) + 1));
+    const sd = [], sla = [], slo = [];
+    for (let k = 0; k < n; k++) { const x = (total * k) / (n - 1); sd.push(x); sla.push(KP.interp(dist, ll.map((p) => p[0]), x)); slo.push(KP.interp(dist, ll.map((p) => p[1]), x)); }
+    let ele = null;
+    try {
+      const j = await (await fetch(`https://api.open-meteo.com/v1/elevation?latitude=${sla.map((v) => v.toFixed(5)).join(",")}&longitude=${slo.map((v) => v.toFixed(5)).join(",")}`)).json();
+      if (j.elevation && j.elevation.length === n) ele = j.elevation;
+    } catch (e) {}
+    const g = (d.average_grade || 0) / 100, e0 = d.elevation_low == null ? 0 : g >= 0 ? d.elevation_low : d.elevation_high;
+    return ll.map((p, i) => [+p[0].toFixed(6), +p[1].toFixed(6), +(ele ? KP.interp(sd, ele, dist[i]) : e0 + g * dist[i]).toFixed(1)]);
+  }
+  // Prüft Schritt für Schritt, was Strava diesem Zugang erlaubt, und zeigt Stravas Antworten
+  async function stravaCheck() {
+    const out = $("stCheckOut"), lines = [];
+    out.textContent = "Prüfe …";
+    let token = store.get("kp_token", "");
+    try { if (stravaOn()) token = await window.__strava.token(); } catch (e) { out.textContent = "Token erneuern: " + e.message; return; }
+    if (!token) { out.textContent = "Nicht verbunden."; return; }
+    if (stravaOn()) lines.push("Erlaubnisse: " + (window.__strava.state().scope || "unbekannt (vor dem Update verbunden)"));
+    const run = async (label, path) => {
+      try {
+        const res = await fetch("https://www.strava.com/api/v3" + path, { headers: { Authorization: "Bearer " + token } }), t = await res.text();
+        lines.push(`${label}: ${res.status} ${res.ok ? "in Ordnung" : t.slice(0, 160)}`);
+        out.textContent = lines.join("\n");
+        return res.ok ? JSON.parse(t) : null;
+      } catch (e) { lines.push(`${label}: keine Antwort (${e.message})`); out.textContent = lines.join("\n"); return null; }
+    };
+    await run("Profil", "/athlete");
+    const p = fix || { lat: 52.4, lon: 13.05 };
+    const ex = await run("Segmentsuche", `/segments/explore?bounds=${(p.lat - 0.03).toFixed(4)},${(p.lon - 0.05).toFixed(4)},${(p.lat + 0.03).toFixed(4)},${(p.lon + 0.05).toFixed(4)}&activity_type=riding`);
+    if (ex) lines.push(`  ${(ex.segments || []).length} Segmente gefunden`);
+    const id = ex && ex.segments && ex.segments[0] ? ex.segments[0].id : rawSegs[0] ? rawSegs[0].id : 9024640;
+    const d = await run("Segmentdaten", `/segments/${id}`);
+    if (d) lines.push(`  KOM-Zeit: ${d.xoms && d.xoms.kom ? d.xoms.kom : "fehlt"} · Verlauf: ${d.map && d.map.polyline ? "da" : "fehlt"}`);
+    await run("Höhenprofil", `/segments/${id}/streams?keys=latlng,distance,altitude&key_by_type=true`);
+    out.textContent = lines.join("\n");
   }
   // Ein Segment samt KOM-Zeit und Höhenprofil holen; null, wenn es sich nicht eignet (gesperrt, ohne KOM-Zeit)
   async function fetchSeg(id, token, auto) {
     const d = await api(`/segments/${id}`, token);
     const kom = d.xoms && d.xoms.kom ? komSecs(d.xoms.kom) : 0;
     if (d.hazardous || !(kom > 0)) return null;
-    const st = await api(`/segments/${id}/streams?keys=latlng,distance,altitude&key_by_type=true`, token);
-    if (!st.latlng || !st.altitude || st.latlng.data.length < 2) return null;
-    const pts = st.latlng.data.map((p, i) => [+p[0].toFixed(6), +p[1].toFixed(6), +(+st.altitude.data[i]).toFixed(1)]);
+    let pts = null;
+    if (!noStreams) {
+      try {
+        const st = await api(`/segments/${id}/streams?keys=latlng,distance,altitude&key_by_type=true`, token);
+        if (st.latlng && st.altitude && st.latlng.data.length > 1) pts = st.latlng.data.map((p, i) => [+p[0].toFixed(6), +p[1].toFixed(6), +(+st.altitude.data[i]).toFixed(1)]);
+      } catch (e) {
+        if (e.code !== 401 && e.code !== 403 && e.code !== 404) throw e;
+        if (e.code !== 404) noStreams = true;       // Strava gibt diesem Zugang keine Höhenprofile: nicht jedes Mal neu fragen
+      }
+    }
+    // Ersatz: Verlauf aus den Segmentdaten, Höhen aus dem Geländemodell
+    if (!pts && d.map && d.map.polyline) pts = await withElevation(decodePoly(d.map.polyline), d);
+    if (!pts || pts.length < 2) return null;
     const raw = { id: String(id), name: d.name, kom, dist: d.distance, pts, at: Date.now() };
     if (auto) raw.auto = true;
     return raw;
@@ -658,6 +725,7 @@
   $("discard").onclick = discardRide;
   $("load").onclick = () => { readForm(); onLoad(false); };
   $("loadStar").onclick = () => { readForm(); onLoad(true); };
+  $("stCheck").onclick = stravaCheck;
   $("autoKom").onchange = () => { autoOn = $("autoKom").checked; store.set("kp_auto", autoOn); A.at = 0; A.pause = 0; A.msg = ""; renderAuto(); };
   $("sim").onclick = () => { readForm(); startSim(); };
   if (navigator.bluetooth) { $("ble").onclick = connectBle; $("bleHr").onclick = connectHr;

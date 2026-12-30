@@ -235,7 +235,9 @@ async function testLiveKoms(browser) {
   const at = (pos) => ({ latitude: seg.lat[0] + pos * Math.cos(b0) * mLat, longitude: seg.lon[0] + pos * Math.sin(b0) * mLon, accuracy: 5 });
   const ex = (r, extra) => Object.assign({ id: +r.id, name: r.name, distance: r.dist, avg_grade: 0.4, start_latlng: [r.pts[0][0], r.pts[0][1]] }, extra);
   const calls = { explore: [], detail: [], streams: [], auth: new Set() };
-  let limit = false;
+  let limit = false, noStreams = false;
+  const encPoly = (pts) => { let o = "", pla = 0, plo = 0; const e = (v) => { v = v < 0 ? ~(v << 1) : v << 1; while (v >= 32) { o += String.fromCharCode((32 | (v & 31)) + 63); v >>= 5; } o += String.fromCharCode(v + 63); };
+    for (const p of pts) { const la = Math.round(p[0] * 1e5), lo = Math.round(p[1] * 1e5); e(la - pla); e(lo - plo); pla = la; plo = lo; } return o; };
   const mock = async (page) => {
     await offline(page, [[13, 52], [13.001, 52]]);
     await page.route(/www\.strava\.com\/api\/v3\/segments/, (r) => {
@@ -247,9 +249,10 @@ async function testLiveKoms(browser) {
       if (m[1] === "explore") { calls.explore.push(u.searchParams.get("bounds"));
         return json({ segments: [ex(other), ex(raw), ex(raw, { id: 111, name: "Gesperrt" }), ex(raw, { id: 222, name: "Abfahrt", avg_grade: -6 }), ex(raw, { id: 333, name: "Kurz", distance: 90 })] }); }
       const r0 = m[1] === raw.id ? raw : other;
+      if (m[2] && noStreams) return r.fulfill({ status: 401, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ message: "Authorization Error", errors: [] }) });
       if (m[2]) { calls.streams.push(m[1]); return json({ latlng: { data: r0.pts.map((p) => [p[0], p[1]]) }, altitude: { data: r0.pts.map((p) => p[2]) }, distance: { data: [] } }); }
       calls.detail.push(m[1]);
-      json(m[1] === "111" ? { name: "Gesperrt", distance: 600, hazardous: true, xoms: { kom: "50s" } } : { name: r0.name, distance: r0.dist, hazardous: false, xoms: { kom: m[1] === raw.id ? "57s" : "1:12" } });
+      json(m[1] === "111" ? { name: "Gesperrt", distance: 600, hazardous: true, xoms: { kom: "50s" } } : { name: r0.name, distance: r0.dist, hazardous: false, average_grade: 0.4, elevation_low: 30, elevation_high: 34, map: { polyline: encPoly(r0.pts) }, xoms: { kom: m[1] === raw.id ? "57s" : "1:12" } });
     });
   };
   // 1) ohne Strava-Verbindung: klarer Hinweis statt leerer Anzeige
@@ -292,6 +295,24 @@ async function testLiveKoms(browser) {
   await page.goto(URL); await page.waitForTimeout(5000);
   const lim = await txt(page, "komStrip");
   check("F32", "Bei erreichtem Strava-Limit: Hinweis und Pause, keine Wiederholung im Sekundentakt", /Strava-Limit erreicht/.test(lim) && hits === 1, `${lim} (${hits} Abfrage)`);
+  await ctx.close();
+  // 4b) Strava verweigert das Höhenprofil: Verlauf aus den Segmentdaten, Höhen aus dem Geländemodell
+  limit = false; noStreams = true;
+  ({ ctx, page } = await newPage(browser, at(-250), { fn: () => { localStorage.setItem("kp_token", JSON.stringify("TOK")); }, arg: null }));
+  await mock(page);
+  let elev = 0;
+  await page.route(/api\.open-meteo\.com\/v1\/elevation/, (r) => { elev++; const n = new (require("url").URL)(r.request().url()).searchParams.get("latitude").split(",").length;
+    r.fulfill({ contentType: "application/json", body: JSON.stringify({ elevation: Array.from({ length: n }, (_, k) => 30 + k * 0.05) }) }); });
+  await page.goto(URL);
+  await page.waitForFunction(() => __kp.auto().at > 0 || __kp.auto().pause > 0, null, { timeout: 15000 });
+  await page.click('#tabs button[data-v="ride"]'); await page.waitForTimeout(1500);
+  const fb = await page.evaluate(() => ({ n: __kp.segs().length, len: Math.round(__kp.segs().find((x) => /^Radbrücke/.test(x.name)).total), need: +kNeed.textContent, msg: __kp.auto().msg }));
+  check("F32", "Ohne Höhenprofil von Strava: Segment kommt trotzdem (Verlauf aus Segmentdaten, Höhen aus Geländemodell)", fb.n === 2 && Math.abs(fb.len - Math.round(seg.total)) < 15 && fb.need > 300 && fb.need < 650 && elev === 2, `${fb.n} Segmente, ${fb.len} m, ${fb.need} W nötig`);
+  await page.click('#tabs button[data-v="setup"]'); await page.click("#stCheck");
+  await page.waitForFunction(() => /Höhenprofil/.test(stCheckOut.textContent), null, { timeout: 10000 });
+  const diag = await txt(page, "stCheckOut");
+  check("F32", "„Strava-Verbindung prüfen“ zeigt je Abfrage Stravas Antwort", /Segmentsuche: 200 in Ordnung/.test(diag) && /KOM-Zeit: (57s|1:12)/.test(diag) && /Höhenprofil: 401 .*Authorization Error/.test(diag), diag.replace(/\n/g, " | "));
+  noStreams = false;
   await ctx.close();
   // 5) verbunden, aber Strava lehnt den gespeicherten Zugriffstoken ab: erneuern und wiederholen
   limit = false;

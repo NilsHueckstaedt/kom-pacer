@@ -36,7 +36,7 @@
     st.state = Math.random().toString(36).slice(2);
     save();
     location.href = API + "/oauth/authorize?" + new URLSearchParams({ client_id: st.cid, redirect_uri: here(), response_type: "code",
-      approval_prompt: "auto", scope: "read,read_all,activity:write", state: st.state });
+      approval_prompt: "auto", scope: "read,read_all,activity:read_all,activity:write", state: st.state });
   }
   // Rückkehr von der Strava-Anmeldeseite: ?code=…&scope=…
   async function handleReturn() {

@@ -147,6 +147,11 @@
     const d = await run("Segmentdaten", `/segments/${id}`);
     if (d) lines.push(`  KOM-Zeit: ${d.xoms && d.xoms.kom ? d.xoms.kom : "fehlt"} · Verlauf: ${d.map && d.map.polyline ? "da" : "fehlt"}`);
     await run("Höhenprofil", `/segments/${id}/streams?keys=latlng,distance,altitude&key_by_type=true`);
+    const st = await run("Stern-Segmente", "/segments/starred?per_page=200");
+    if (st) lines.push(`  ${st.filter((x) => x.activity_type === "Ride").length} Rad-Segmente mit Stern`);
+    const ac = await run("Fahrten", "/athlete/activities?per_page=5");
+    if (ac && ac[0]) { const ad = await run("Segmente einer Fahrt", `/activities/${ac[0].id}?include_all_efforts=true`); if (ad) lines.push(`  ${(ad.segment_efforts || []).length} Segmente in der letzten Aktivität`); }
+    lines.push(`Verzeichnis: ${Object.keys(idx.seg).length} Segmente bekannt, ${rawSegs.length} geladen`);
     out.textContent = lines.join("\n");
   }
   // Ein Segment samt KOM-Zeit und Höhenprofil holen; null, wenn es sich nicht eignet (gesperrt, ohne KOM-Zeit)
@@ -207,7 +212,14 @@
 
   // ---------- KOMs live aus Strava: Segmente rund um die Position automatisch laden ----------
   let autoOn = store.get("kp_auto", true);
-  const A = { at: 0, lat: 0, lon: 0, busy: false, pause: 0, msg: "", more: false, skip: {} };
+  const A = { at: 0, lat: 0, lon: 0, busy: false, pause: 0, msg: "", more: false, hint: "" };
+  // Verzeichnis bekannter Segmente: seg[id] = [Name, Start-Breite, Start-Länge, Länge m, Ø Steigung %]
+  let idx = Object.assign({ seg: {}, acts: {}, skip: {}, list: [], starAt: 0, listAt: 0, noExplore: 0 }, store.get("kp_idx", {}));
+  function addIdx(s) {
+    if (!s || !s.id || !s.start_latlng || s.start_latlng.length < 2 || s.hazardous || (s.activity_type && s.activity_type !== "Ride")) return;
+    const g = s.average_grade != null ? s.average_grade : s.avg_grade;
+    idx.seg[s.id] = [s.name, +s.start_latlng[0].toFixed(5), +s.start_latlng[1].toFixed(5), Math.round(s.distance || 0), g == null ? 0 : g];
+  }
   const RAD = Math.PI / 180, AUTO_MAX = 60, AUTO_PER_ROUND = 4;
   const stravaOn = () => !!(window.__strava && window.__strava.connected());
   const canAuto = () => stravaOn() || !!store.get("kp_token", "");
@@ -239,30 +251,59 @@
       // Strava liefert je Feld nur die zehn beliebtesten Segmente: ein kleines Feld um die Position, ein großes voraus
       let cla = p.lat, clo = p.lon;
       if (hdg != null && vS > 3) { cla += 1500 * Math.cos(hdg * RAD) / 111320; clo += 1500 * Math.sin(hdg * RAD) / (111320 * Math.cos(p.lat * RAD)); }
-      const found = new Map();
-      for (const b of [box(p.lat, p.lon, 1200), box(cla, clo, 3500)]) {
-        const j = await api(`/segments/explore?bounds=${b}&activity_type=riding`, token);
-        for (const s of j.segments || []) if (s.start_latlng) found.set(String(s.id), s);
+      // Verzeichnis bekannter Segmente auffüllen. Jede Quelle darf einzeln ausfallen (Strava sperrt z. B. die Segmentsuche).
+      const soft = async (fn) => { try { await fn(); } catch (e) { if (e.code === 429 || e instanceof TypeError) throw e; return e; } return null; };
+      const DAY = 86400000;
+      // a) Segmentsuche rund um die Position
+      if (t0 - (idx.noExplore || 0) > 7 * DAY) {
+        const err = await soft(async () => {
+          for (const b of [box(p.lat, p.lon, 1200), box(cla, clo, 3500)]) (await api(`/segments/explore?bounds=${b}&activity_type=riding`, token)).segments.forEach(addIdx);
+        });
+        if (err && (err.code === 401 || err.code === 403)) idx.noExplore = t0;
       }
-      const dist = (s) => KP.haversine(p.lat, p.lon, s.start_latlng[0], s.start_latlng[1]);
+      // b) Segmente mit Stern
+      if (t0 - (idx.starAt || 0) > DAY / 4) await soft(async () => { const l = await api("/segments/starred?per_page=200", token); (Array.isArray(l) ? l : []).forEach(addIdx); idx.starAt = t0; });
+      // c) Segmente aus den eigenen Fahrten der Umgebung (je Runde höchstens zwei Fahrten auswerten)
+      const mayActs = !stravaOn() || /activity:read/.test(window.__strava.state().scope || "");
+      let pending = [];
+      if (mayActs) {
+        if (t0 - (idx.listAt || 0) > DAY / 4) await soft(async () => {
+          const l = await api("/athlete/activities?per_page=60", token);
+          idx.list = (Array.isArray(l) ? l : []).filter((a) => /Ride$/.test(a.sport_type || a.type || "") && !/Virtual/.test(a.sport_type || a.type || "") && !a.trainer)
+            .map((a) => [a.id, a.start_latlng && a.start_latlng.length ? +a.start_latlng[0].toFixed(3) : null, a.start_latlng && a.start_latlng.length ? +a.start_latlng[1].toFixed(3) : null]);
+          idx.listAt = t0;
+        });
+        pending = (idx.list || []).filter((a) => !idx.acts[a[0]] && (a[1] == null || KP.haversine(p.lat, p.lon, a[1], a[2]) < 60000));
+        for (const a of pending.slice(0, 2)) {
+          const err = await soft(async () => { ((await api(`/activities/${a[0]}?include_all_efforts=true`, token)).segment_efforts || []).forEach((x) => addIdx(x.segment)); });
+          if (!err || err.code === 404) idx.acts[a[0]] = 1;
+        }
+      }
+      store.set("kp_idx", idx);
+      // Kandidaten: bekannte Segmente, deren Start höchstens 6 km entfernt ist (oder im Feld voraus liegt)
+      const dist = (c) => Math.min(KP.haversine(p.lat, p.lon, c[1], c[2]), KP.haversine(cla, clo, c[1], c[2]) + 1500);
+      const near = Object.entries(idx.seg).map(([id, c]) => ({ id, c, d: dist(c) })).filter((x) => x.d < 6000).sort((a, b) => a.d - b.d);
       const known = new Map(rawSegs.map((s) => [s.id, s]));
       // neue Segmente: die nächsten zuerst; sehr kurze und steile Abfahrten bleiben draußen
-      const todo = [...found.values()].filter((s) => !known.has(String(s.id)) && !A.skip[s.id] && s.distance >= 200 && !(s.avg_grade < -3)).sort((a, b) => dist(a) - dist(b));
+      const todo = near.filter((x) => !known.has(x.id) && !idx.skip[x.id] && x.c[3] >= 200 && !(x.c[4] < -3));
       let n = 0;
-      for (const s of todo.slice(0, AUTO_PER_ROUND)) {
+      for (const x of todo.slice(0, AUTO_PER_ROUND)) {
         let raw = null;
-        try { raw = await fetchSeg(s.id, token, true); } catch (e) { if (e.code !== 403 && e.code !== 404) throw e; }
-        if (raw) { putSeg(raw); n++; } else A.skip[s.id] = 1;
+        try { raw = await fetchSeg(x.id, token, true); } catch (e) { if (e.code !== 403 && e.code !== 404) throw e; }
+        if (raw) { putSeg(raw); n++; } else { idx.skip[x.id] = 1; store.set("kp_idx", idx); }
       }
-      A.more = todo.length > AUTO_PER_ROUND;
+      A.more = todo.length > AUTO_PER_ROUND || pending.length > 2;
       // KOM-Zeiten der Segmente in der Nähe höchstens einmal am Tag auffrischen
-      const stale = [...found.values()].filter((s) => known.has(String(s.id)) && t0 - (known.get(String(s.id)).at || 0) > 86400000).sort((a, b) => dist(a) - dist(b));
-      for (const s of stale.slice(0, 2)) {
-        const old = known.get(String(s.id));
+      const stale = near.filter((x) => known.has(x.id) && t0 - (known.get(x.id).at || 0) > DAY);
+      for (const x of stale.slice(0, 2)) {
+        const old = known.get(x.id);
         if (S.state === 1 && S.seg && S.seg.id === old.id) continue;
-        const d = await api(`/segments/${s.id}`, token), kom = d.xoms && d.xoms.kom ? komSecs(d.xoms.kom) : 0;
+        const d = await api(`/segments/${x.id}`, token), kom = d.xoms && d.xoms.kom ? komSecs(d.xoms.kom) : 0;
         if (kom > 0) putSeg(Object.assign({}, old, { kom, name: d.name, at: Date.now() }));
       }
+      const found = { size: near.length };
+      A.hint = !mayActs ? "Strava im Menü trennen und neu verbinden – dann kennt die App die Segmente deiner Fahrten"
+        : pending.length > 2 ? "Segmente aus deinen Fahrten werden noch eingelesen …" : "In Strava Segmente mit Stern markieren, dann erscheinen sie hier";
       // Speicher begrenzen: die am weitesten entfernten automatisch geladenen Segmente fallen weg
       const autos = rawSegs.filter((s) => s.auto && !(S.seg && S.seg.id === s.id));
       if (autos.length > AUTO_MAX) {
@@ -272,7 +313,7 @@
         store.set("kp_segs", rawSegs);
         rebuild();
       }
-      A.msg = n ? `${n} KOM-Segment${n > 1 ? "e" : ""} aus Strava geladen` : found.size ? "KOMs in der Nähe sind geladen" : "Strava kennt hier kein Segment in der Nähe";
+      A.msg = n ? `${n} KOM-Segment${n > 1 ? "e" : ""} aus Strava geladen` : found.size ? "KOMs in der Nähe sind geladen" : "Noch kein Segment in der Nähe bekannt. " + A.hint;
       A.at = Date.now(); A.lat = p.lat; A.lon = p.lon;
     } catch (e) {
       const limit = e.code === 429, net = e instanceof TypeError;
@@ -739,6 +780,6 @@
   renderRecButtons();
   startGps(); keepAwake();
   timer = setInterval(tick, 1000);
-  window.__kp = { S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
+  window.__kp = { idx: () => idx, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
     power: () => live(blePower, bleAt, nowFn()), store, show };
 })();

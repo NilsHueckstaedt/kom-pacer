@@ -40,7 +40,7 @@ function mockSensors(watts, bpm) {
 // Externe Dienste abschalten bzw. nachbilden, damit die Tests ohne Internet reproduzierbar sind
 async function offline(page, routeCoords) {
   await page.route(/tile\.openstreetmap\.org|tilecache\.rainviewer\.com/, (r) => r.fulfill({ contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64") }));
-  await page.route(/www\.strava\.com\/api\/v3\/segments/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ segments: [] }) }));
+  await page.route(/www\.strava\.com\/api\/v3\/(segments|athlete|activities)/, (r) => r.fulfill({ contentType: "application/json", body: /explore/.test(r.request().url()) ? '{"segments":[]}' : "[]" }));
   await page.route(/api\.open-meteo\.com/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ current: { temperature_2m: 8, surface_pressure: 1005, wind_speed_10m: 4, wind_direction_10m: 270 } }) }));
   await page.route(/api\.rainviewer\.com/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ host: "https://tilecache.rainviewer.com",
     radar: { past: [0, 1, 2, 3].map((k) => ({ time: 1798578000 + k * 600, path: "/v2/radar/test" + k })) } }) }));
@@ -234,8 +234,8 @@ async function testLiveKoms(browser) {
   const b0 = seg.secs[0].b * Math.PI / 180, mLat = 1 / 111320, mLon = 1 / (111320 * seg.cosLat);
   const at = (pos) => ({ latitude: seg.lat[0] + pos * Math.cos(b0) * mLat, longitude: seg.lon[0] + pos * Math.sin(b0) * mLon, accuracy: 5 });
   const ex = (r, extra) => Object.assign({ id: +r.id, name: r.name, distance: r.dist, avg_grade: 0.4, start_latlng: [r.pts[0][0], r.pts[0][1]] }, extra);
-  const calls = { explore: [], detail: [], streams: [], auth: new Set() };
-  let limit = false, noStreams = false;
+  const calls = { explore: [], detail: [], streams: [], acts: [], auth: new Set() };
+  let limit = false, noStreams = false, noExplore = false, starred = [], rides = [];
   const encPoly = (pts) => { let o = "", pla = 0, plo = 0; const e = (v) => { v = v < 0 ? ~(v << 1) : v << 1; while (v >= 32) { o += String.fromCharCode((32 | (v & 31)) + 63); v >>= 5; } o += String.fromCharCode(v + 63); };
     for (const p of pts) { const la = Math.round(p[0] * 1e5), lo = Math.round(p[1] * 1e5); e(la - pla); e(lo - plo); pla = la; plo = lo; } return o; };
   const mock = async (page) => {
@@ -246,6 +246,8 @@ async function testLiveKoms(browser) {
       const json = (o) => r.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(o) });
       if (r.request().headers().authorization === "Bearer ALT") return r.fulfill({ status: 401, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ message: "Authorization Error", errors: [{ resource: "Athlete", field: "access_token", code: "invalid" }] }) });
       if (limit) return r.fulfill({ status: 429, headers: { "access-control-allow-origin": "*" }, body: "{}" });
+      if (m[1] === "starred") return json(starred);
+      if (m[1] === "explore" && noExplore) { calls.explore.push("gesperrt"); return r.fulfill({ status: 401, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ message: "Authorization Error", errors: [] }) }); }
       if (m[1] === "explore") { calls.explore.push(u.searchParams.get("bounds"));
         return json({ segments: [ex(other), ex(raw), ex(raw, { id: 111, name: "Gesperrt" }), ex(raw, { id: 222, name: "Abfahrt", avg_grade: -6 }), ex(raw, { id: 333, name: "Kurz", distance: 90 })] }); }
       const r0 = m[1] === raw.id ? raw : other;
@@ -253,6 +255,13 @@ async function testLiveKoms(browser) {
       if (m[2]) { calls.streams.push(m[1]); return json({ latlng: { data: r0.pts.map((p) => [p[0], p[1]]) }, altitude: { data: r0.pts.map((p) => p[2]) }, distance: { data: [] } }); }
       calls.detail.push(m[1]);
       json(m[1] === "111" ? { name: "Gesperrt", distance: 600, hazardous: true, xoms: { kom: "50s" } } : { name: r0.name, distance: r0.dist, hazardous: false, average_grade: 0.4, elevation_low: 30, elevation_high: 34, map: { polyline: encPoly(r0.pts) }, xoms: { kom: m[1] === raw.id ? "57s" : "1:12" } });
+    });
+    await page.route(/www\.strava\.com\/api\/v3\/(athlete\/activities|activities\/\d+)/, (r) => {
+      const m = r.request().url().match(/activities\/(\d+)/);
+      if (limit) return r.fulfill({ status: 429, body: "{}" });
+      if (!m) return r.fulfill({ contentType: "application/json", body: JSON.stringify(rides.map((x) => x.summary)) });
+      calls.acts.push(m[1]);
+      r.fulfill({ contentType: "application/json", body: JSON.stringify({ id: +m[1], segment_efforts: (rides.find((x) => String(x.summary.id) === m[1]) || { segs: [] }).segs.map((sg) => ({ segment: sg })) }) });
     });
   };
   // 1) ohne Strava-Verbindung: klarer Hinweis statt leerer Anzeige
@@ -284,7 +293,7 @@ async function testLiveKoms(browser) {
   const before = calls.detail.length + calls.streams.length, exBefore = calls.explore.length;
   await page.reload(); await page.waitForFunction(() => __kp.auto().at > 0, null, { timeout: 10000 });
   const again = await page.evaluate(() => ({ n: __kp.segs().length, msg: __kp.auto().msg }));
-  check("F32", "Geladene Segmente bleiben gespeichert; bekannte werden nicht erneut abgerufen (schont das Strava-Limit)", again.n === 2 && calls.explore.length === exBefore + 2 && calls.detail.length + calls.streams.length === before + 1, `${again.msg}; ${calls.detail.length + calls.streams.length - before} Detailabruf (gesperrtes Segment)`);
+  check("F32", "Geladene Segmente bleiben gespeichert; bekannte werden nicht erneut abgerufen (schont das Strava-Limit)", again.n === 2 && calls.explore.length === exBefore + 2 && calls.detail.length + calls.streams.length === before, `${again.msg}; ${calls.detail.length + calls.streams.length - before} Detailabrufe`);
   check("N5", "Keine Skriptfehler", page.errs.length === 0, page.errs.join("; "));
   await ctx.close();
   // 4) Strava-Limit: Hinweis und Pause statt Dauerfeuer
@@ -313,6 +322,23 @@ async function testLiveKoms(browser) {
   const diag = await txt(page, "stCheckOut");
   check("F32", "„Strava-Verbindung prüfen“ zeigt je Abfrage Stravas Antwort", /Segmentsuche: 200 in Ordnung/.test(diag) && /KOM-Zeit: (57s|1:12)/.test(diag) && /Höhenprofil: 401 .*Authorization Error/.test(diag), diag.replace(/\n/g, " | "));
   noStreams = false;
+  await ctx.close();
+  // 4c) Strava sperrt die Segmentsuche: Segmente kommen aus den eigenen Fahrten und den Stern-Segmenten
+  noExplore = true; calls.explore.length = 0;
+  const asSeg = (r, extra) => Object.assign({ id: +r.id, name: r.name, activity_type: "Ride", distance: r.dist, average_grade: 0.4, start_latlng: [r.pts[0][0], r.pts[0][1]], hazardous: false }, extra);
+  rides = [{ summary: { id: 900, sport_type: "Ride", start_latlng: [at(-250).latitude, at(-250).longitude] }, segs: [asSeg(raw), asSeg(raw, { id: 444, name: "Lauf", activity_type: "Run" })] },
+    { summary: { id: 901, sport_type: "VirtualRide", start_latlng: [at(-250).latitude, at(-250).longitude] }, segs: [] },
+    { summary: { id: 902, sport_type: "Ride", start_latlng: [48.1, 11.5] }, segs: [] }];
+  starred = [asSeg(other)];
+  ({ ctx, page } = await newPage(browser, at(-250), { fn: () => { localStorage.setItem("kp_token", JSON.stringify("TOK")); }, arg: null }));
+  await mock(page); await page.goto(URL);
+  await page.waitForFunction(() => __kp.auto().at > 0 || __kp.auto().pause > 0, null, { timeout: 15000 });
+  await page.click('#tabs button[data-v="ride"]'); await page.waitForTimeout(1500);
+  const alt = await page.evaluate(() => ({ names: __kp.segs().map((x) => x.name).sort(), name: segname.textContent, need: +kNeed.textContent, msg: __kp.auto().msg, known: Object.keys(__kp.idx().seg).length, off: __kp.idx().noExplore > 0 }));
+  check("F32", "Gesperrte Segmentsuche: Segmente aus eigenen Fahrten der Umgebung und mit Stern werden geladen", alt.names.length === 2 && /^Radbrücke/.test(alt.names[0]) && /^Radbrücke/.test(alt.name) && alt.need > 300 && calls.acts.join() === "900" && alt.known === 2, `${alt.names.join(" | ")} · ausgewertet: Fahrt ${calls.acts.join()}`);
+  await page.reload(); await page.waitForFunction(() => __kp.auto().at > 0, null, { timeout: 10000 });
+  check("F32", "Die gesperrte Segmentsuche wird nicht bei jeder Runde erneut versucht", alt.off && calls.explore.length === 1 && calls.acts.join() === "900", `${calls.explore.length} Versuch`);
+  noExplore = false; rides = []; starred = [];
   await ctx.close();
   // 5) verbunden, aber Strava lehnt den gespeicherten Zugriffstoken ab: erneuern und wiederholen
   limit = false;
@@ -358,7 +384,7 @@ async function testStrava(browser) {
   await page.click("#stConnect");
   await page.waitForFunction(() => window.__strava && window.__strava.connected(), null, { timeout: 10000 });
   const a = calls.auth || {};
-  check("F19", "Anmeldung fordert Lese- und Upload-Recht an und kehrt zur App zurück", a.scope === "read,read_all,activity:write" && a.response_type === "code" && /index\.html$/.test(a.redirect_uri) && !/code=/.test(page.url()), a.scope);
+  check("F19", "Anmeldung fordert Lese- und Upload-Recht an und kehrt zur App zurück", a.scope === "read,read_all,activity:read_all,activity:write" && a.response_type === "code" && /index\.html$/.test(a.redirect_uri) && !/code=/.test(page.url()), a.scope);
   check("F19", "Code wird gegen Token getauscht, Status „Verbunden als …“", calls.token[0].grant_type === "authorization_code" && calls.token[0].code === "CODE123" && /Verbunden als Test Fahrer/.test(await txt(page, "stStatus")), await txt(page, "stStatus"));
   // kurze Fahrt aufzeichnen
   await page.click('#tabs button[data-v="dash"]');

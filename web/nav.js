@@ -63,7 +63,7 @@
     const g = el("div", "grid", "");
     for (const [v, l] of [[b.kmh, "Ø km/h nötig"], [b.need, "Ø Watt nötig"], [b.cap, "dein Maximum"]]) { const c = document.createElement("div"), n = document.createElement("b"), t = document.createElement("span"); n.textContent = v; t.textContent = l; c.append(n, t); g.append(c); }
     el("div", "verdict " + b.cls, `${b.verdict} (${b.pct} % deiner Leistung)`);
-    el("div", "note", `Mit ${b.wind}. Dein Maximum über ${b.kom} ist aus der FTP geschätzt.`);
+    el("div", "note", `Mit ${b.wind}. ${b.src}`);
     const go = el("button", "", "Zum Start navigieren");
     go.onclick = () => { hideSeg(); navigateTo({ name: "Start: " + b.name, lat: b.lat, lon: b.lon }); };
     box.style.display = "block";

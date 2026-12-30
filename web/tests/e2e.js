@@ -236,7 +236,7 @@ async function testLiveKoms(browser) {
   const b0 = seg.secs[0].b * Math.PI / 180, mLat = 1 / 111320, mLon = 1 / (111320 * seg.cosLat);
   const at = (pos) => ({ latitude: seg.lat[0] + pos * Math.cos(b0) * mLat, longitude: seg.lon[0] + pos * Math.sin(b0) * mLon, accuracy: 5 });
   const ex = (r, extra) => Object.assign({ id: +r.id, name: r.name, distance: r.dist, avg_grade: 0.4, start_latlng: [r.pts[0][0], r.pts[0][1]] }, extra);
-  const calls = { explore: [], detail: [], streams: [], acts: [], auth: new Set() };
+  const calls = { explore: [], detail: [], streams: [], acts: [], power: [], auth: new Set() };
   let limit = false, noStreams = false, noExplore = false, starred = [], rides = [];
   const encPoly = (pts) => { let o = "", pla = 0, plo = 0; const e = (v) => { v = v < 0 ? ~(v << 1) : v << 1; while (v >= 32) { o += String.fromCharCode((32 | (v & 31)) + 63); v >>= 5; } o += String.fromCharCode(v + 63); };
     for (const p of pts) { const la = Math.round(p[0] * 1e5), lo = Math.round(p[1] * 1e5); e(la - pla); e(lo - plo); pla = la; plo = lo; } return o; };
@@ -262,6 +262,10 @@ async function testLiveKoms(browser) {
       const m = r.request().url().match(/activities\/(\d+)/);
       if (limit) return r.fulfill({ status: 429, body: "{}" });
       if (!m) return r.fulfill({ contentType: "application/json", body: JSON.stringify(rides.map((x) => x.summary)) });
+      if (/streams/.test(r.request().url())) { calls.power.push(m[1]); const pk = (rides.find((x) => String(x.summary.id) === m[1]) || {}).peak || 300;
+        // 40 min bei 250 W, darin 60 s Spitze; mit einer Pause von 10 min
+        const time = [], watts = []; for (let t = 0; t < 2400; t++) { time.push(t < 1200 ? t : t + 600); watts.push(t >= 300 && t < 360 ? pk : 250); }
+        return r.fulfill({ contentType: "application/json", body: JSON.stringify({ time: { data: time }, watts: { data: watts } }) }); }
       calls.acts.push(m[1]);
       r.fulfill({ contentType: "application/json", body: JSON.stringify({ id: +m[1], segment_efforts: (rides.find((x) => String(x.summary.id) === m[1]) || { segs: [] }).segs.map((sg) => ({ segment: sg })) }) });
     });
@@ -340,6 +344,17 @@ async function testLiveKoms(browser) {
   check("F32", "Gesperrte Segmentsuche: Segmente aus eigenen Fahrten der Umgebung und mit Stern werden geladen", alt.names.length === 2 && /^Radbrücke/.test(alt.names[0]) && /^Radbrücke/.test(alt.name) && alt.need > 300 && calls.acts.join() === "900" && alt.known === 2, `${alt.names.join(" | ")} · ausgewertet: Fahrt ${calls.acts.join()}`);
   await page.reload(); await page.waitForFunction(() => __kp.auto().at > 0, null, { timeout: 10000 });
   check("F32", "Die gesperrte Segmentsuche wird nicht bei jeder Runde erneut versucht", alt.off && calls.explore.length === 1 && calls.acts.join() === "900", `${calls.explore.length} Versuch`);
+  // 4d) Bestleistungen aus den Fahrten mit Powermeter
+  const day = (n) => new Date(Date.now() - n * 86400000).toISOString();
+  rides = [[910, 700, 3], [911, 640, 20], [912, 600, 50], [913, 900, 200]].map(([id, peak, ago]) => ({ summary: { id, sport_type: "Ride", device_watts: true, start_date: day(ago), start_latlng: [48.1, 11.5] }, segs: [], peak }))
+    .concat([{ summary: { id: 914, sport_type: "Ride", device_watts: false, start_date: day(1), start_latlng: [48.1, 11.5] }, segs: [] }]);
+  await page.evaluate(() => { const i = __kp.idx(); i.listAt = 0; __kp.auto().at = 0; });
+  for (let k = 0; k < 3; k++) { await page.waitForFunction((n) => __kp.powerCurve().n >= n, k + 1, { timeout: 15000 }).catch(() => {}); await page.evaluate(() => { __kp.auto().at = 0; }); }
+  await page.waitForTimeout(1500);
+  const pw = await page.evaluate(() => ({ n: __kp.powerCurve().n, c60: Math.round(__kp.powerCap(60).w), c56: Math.round(__kp.powerCap(56).w), c1200: Math.round(__kp.powerCap(1200).w), real: __kp.powerCap(60).real,
+    brief: __kp.segBrief(__kp.segs().find((x) => /^Radbrücke/.test(x.name))) }));
+  check("F33", "Bestleistungen aus Strava: nur Fahrten mit Powermeter der letzten 120 Tage, Bestwert je Dauer", pw.n === 3 && calls.power.slice().sort().join() === "910,911,912" && pw.real && pw.c60 === 700 && pw.c1200 > 250 && pw.c1200 < 290, `${pw.n} Fahrten: 1 min ${pw.c60} W, 20 min ${pw.c1200} W`);
+  check("F33", "„Machbar?“ rechnet mit dem echten Bestwert statt der FTP-Schätzung", pw.brief.cap === pw.c56 && pw.brief.cap === 700 && /Bestwert über 0:56 aus 3 Fahrten/.test(pw.brief.src) && pw.brief.verdict === "Machbar", `${pw.brief.need} W nötig, Maximum ${pw.brief.cap} W → ${pw.brief.verdict}`);
   noExplore = false; rides = []; starred = [];
   await ctx.close();
   // 5) verbunden, aber Strava lehnt den gespeicherten Zugriffstoken ab: erneuern und wiederholen

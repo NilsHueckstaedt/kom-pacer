@@ -1,0 +1,125 @@
+# KOM Pacer – Spezifikation
+
+Fahrradcomputer als Web-App fürs iPhone am Lenker: Live-Daten, KOM-Pacing, Navigation, Trainingsplan, Strava-Sync.
+Dieses Dokument führt von den Anforderungen über das Design und die Funktionen bis zu den Tests.
+Jede Anforderung hat eine Nummer; die Tests in `web/tests/e2e.js` nennen die Nummer, die sie prüfen.
+
+## 1. Anforderungen
+
+### Funktional
+
+| Nr. | Anforderung | Herkunft |
+|---|---|---|
+| F1 | Aktuelle Geschwindigkeit aus dem GPS anzeigen | „aus meiner aktuellen Geschwindigkeit“ |
+| F2 | Wind, Temperatur, Luftdruck automatisch vom Wetterdienst holen (Wind auch manuell vorgebbar) | „muss Wind / Temperatur berücksichtigen“ |
+| F3 | Powermeter (SRAM Red, Bluetooth) und Pulsgurt koppeln; Leistung (3 s), Puls, Trittfrequenz anzeigen | „Leistung aus meinem Powermeter – wichtig“ |
+| F4 | Fahrt aufzeichnen: Distanz, Fahrzeit, Ø-Tempo, Ø-Leistung, Höhenmeter; Auto-Pause im Stand | „wichtigste Funktionen vom Garmin“ |
+| F5 | Fahrt als Datei (TCX) exportieren | Rückfallweg ohne Strava-Verbindung |
+| F6 | Hinweis auf das nächste KOM-Segment mit Entfernung zum Start | KOM-Pacing |
+| F7 | Am Segment automatisch auf den KOM-Bildschirm wechseln | Bedienung während der Fahrt |
+| F8 | Soll-Leistung „jetzt“ für den KOM berechnen – aus Position, Tempo, Steigung, Wind, Luftdichte, Gewicht, CdA | Kernanforderung |
+| F9 | Anzeige als Balken: rot – gelb – grün (Mitte) – blau, Zeiger = Ist/Soll | Kernanforderung |
+| F10 | Segmentzeit messen und mit dem KOM vergleichen | KOM-Pacing |
+| F11 | Karte mit eigener Position und Fahrtrichtung | „Maps Features“ |
+| F12 | Zielsuche („Wohin?“) mit Treffern nach Entfernung | „Gute einfache Navigation“ |
+| F13 | Fahrradroute berechnen, anzeigen, beenden | Navigation |
+| F14 | Abbiegehinweise: Pfeil, Entfernung, Straßenname; optional Ansage | Navigation |
+| F15 | Reststrecke und Ankunftszeit | Navigation |
+| F16 | Neuberechnung, wenn die Route verlassen wird | Navigation |
+| F17 | Regenradar als ein-/ausblendbare Kartenebene mit Zeitstempel | „Regenradar“ |
+| F18 | Fertige Route als GPX laden, Abbiegehinweise aus dem Verlauf | „Routen“ |
+| F19 | Einmalige Strava-Anmeldung; Token erneuert sich selbst | „müssen mit Strava synchronisieren“ |
+| F20 | Fahrt nach dem Beenden zu Strava hochladen (ein Knopf) | Strava-Sync |
+| F21 | Ohne Netz bleibt die Fahrt erhalten und wird später automatisch hochgeladen | Strava-Sync, Datenverlust vermeiden |
+| F22 | Trainings importieren: Workout-Datei (.zwo) oder Texteingabe | „Trainingsplan mit rein bringen“ |
+| F23 | Ziel-Leistung je Abschnitt aus FTP (%) oder fest in Watt; Rampen; freie Abschnitte | Trainingsplan |
+| F24 | Trainingsliste nach Datum, heutiges Training hervorgehoben | Trainingsplan |
+| F25 | Workout abfahren: Ziel-Watt groß, gleicher Farbbalken, Countdown, Vorschau, Pause/Weiter/Beenden | Trainingsplan |
+| F26 | Training als erledigt markieren, Ø-Leistung gegen Ziel; Name geht an Strava | Trainingsplan |
+| F28 | Tempo, Leistung und Puls sind auf jedem Bildschirm sichtbar (Karte, Training, KOM, Menü; auf „Daten“ ohnehin) | „Leistung und Puls muss immer da sein“ |
+| F27 | KOM-Segmente und KOM-Zeiten aus Strava laden – auch nie gefahrene | „müssen aus Strava importierbar sein“ |
+
+### Nicht funktional
+
+| Nr. | Anforderung |
+|---|---|
+| N1 | Bedienbar am Lenker: große Zahlen, große Tasten, höchstens ein Tipp bis zur wichtigsten Funktion |
+| N2 | In der Sonne lesbar (helles Design), dunkel bei dunkler Systemeinstellung |
+| N3 | Nichts geht verloren: Aufzeichnung, Segmente, Plan, Einstellungen überstehen Neuladen |
+| N4 | Bildschirm bleibt während der Fahrt an |
+| N5 | Keine Skriptfehler im Betrieb |
+| N6 | Zugangsdaten bleiben auf dem Gerät (kein eigener Server) |
+
+## 2. Design
+
+### Aufbau
+
+```
+index.html   Oberfläche, 5 Reiter: Karte · Daten · Training · KOM · Menü
+core.js      Physik und Pacing (ohne Oberfläche, läuft auch in node)
+app.js       GPS, Sensoren, Wetter, Aufzeichnung, KOM-Ablauf, Einstellungen
+nav.js       Karte, Suche, Routing, Abbiegehinweise, Regenradar
+strava.js    Anmeldung, Token, Hochladen
+training.js  Plan-Import, Workout-Ablauf
+```
+
+`app.js` ruft einmal pro Sekunde `tick()` auf und reicht den Takt an die anderen Module weiter (`hooks`).
+Alle Daten liegen im Speicher des Browsers (`localStorage`); es gibt keinen eigenen Server.
+
+### Entscheidungen
+
+| Entscheidung | Grund | Preis |
+|---|---|---|
+| Web-App statt App-Store-App | Ohne Mac, Xcode und Entwicklerkonto installierbar | Bluetooth nur im Browser „Bluefy“, nicht in Safari |
+| Kein eigener Server | Nichts zu betreiben, Daten bleiben auf dem Gerät (N6) | Strava Client-Secret liegt im Telefon; Trainingsplan muss importiert werden |
+| Fünf feste Reiter, kein verschachteltes Menü | N1: jede Hauptfunktion mit einem Tipp | Einstellungen stehen alle untereinander im Menü |
+| Gleicher Farbbalken für KOM und Training | Einmal lernen, überall verstehen | – |
+| Karte nach Norden, Pfeil zeigt Fahrtrichtung | Ruhiges Bild, kein Kompass nötig | Kein Mitdrehen der Karte |
+
+### Externe Dienste
+
+| Dienst | Zweck |
+|---|---|
+| OpenStreetMap | Kartenbild |
+| Photon (Komoot), Ersatz: Nominatim | Zielsuche |
+| OSRM `routed-bike` (FOSSGIS) | Fahrradroute mit Abbiegeschritten |
+| RainViewer | Regenradar |
+| Open-Meteo | Wind, Temperatur, Luftdruck |
+| Strava | Segmente, KOM-Zeiten, Hochladen |
+
+### Rechenmodell (F8)
+
+`P = (m·g·(sin θ + Crr) + ½·ρ·CdA·(v+w)·|v+w|) · v / η`, Gegenwind `w` aus Windrichtung und Fahrtrichtung,
+Luftdichte `ρ` aus Druck und Temperatur. Die Soll-Leistung ist die konstante Leistung, mit der der Rest des Segments
+ab der aktuellen Position und dem aktuellen Tempo genau in der verbleibenden Zeit (KOM − 1 s) zu schaffen ist.
+CdA 0,37 m² ist aus fünf deiner Fahrten bestimmt.
+
+## 3. Funktionen und Bedienung
+
+- **Karte:** „Wohin?“ antippen, Ziel wählen – die Route startet sofort. Oben der nächste Abbiegehinweis, unten Tempo, Reststrecke, Ankunft, „Beenden“. Rechts: Regenradar, GPX-Route, Zentrieren. Langer Druck auf die Karte setzt ein Ziel.
+- **Daten:** Tempo groß, acht Kacheln, „Start/Pause“, danach „Zu Strava hochladen“.
+- **Training:** Liste der Workouts, „Starten“. Während des Workouts Ziel-Watt, Farbbalken, Countdown.
+- **KOM:** öffnet sich am Segment von selbst.
+- **Menü:** Sensoren, Strava, Fahrt, KOM-Segmente, Fahrer & Rad, Wind.
+
+Textformat für Trainings: erste Zeile Name, optional Datum (`2026-12-31` oder `31.12.`), dann je Zeile ein Abschnitt:
+`15min 55%` · `90s 320W` · `4x 8min 100% / 4min 50%` · `rampe 10min 50-75%` · `5min frei`.
+
+## 4. Tests
+
+`node web/tests/e2e.js` startet die App in einem emulierten iPhone 14 und prüft sie mit künstlichem GPS,
+nachgebildeten Bluetooth-Sensoren und nachgebildeten Diensten. Mit `--online` zusätzlich gegen die echten Dienste.
+`node web/test_core.js` prüft das Rechenmodell allein. Ergebnis des letzten Laufs: `web/tests/ergebnis.json`.
+
+| Anforderung | Automatisch geprüft | Offen (nur am echten Gerät prüfbar) |
+|---|---|---|
+| F1, F4, F5, F6, F7, F9, F10 | ja | GPS-Genauigkeit des iPhones |
+| F2 | Dienst erreichbar (`--online`) | – |
+| F3 | ja, mit nachgebildeten Sensoren | echter SRAM-Powermeter und Pulsgurt in Bluefy |
+| F8 | ja: virtueller Fahrer folgt der Anzeige und kommt 1 s unter KOM an; Modell gegen 21 echte Segmentzeiten: Abweichung im Median +1,3 %, im Einzelfall im Mittel rund 9 % | Praxis am Segment |
+| F11–F18 | ja; F11, F13, F17 auch gegen echte Dienste | Sprachansage, langer Druck auf die Karte, Verhalten bei schwachem Netz; die Zielsuche (Photon) war aus der Testumgebung nicht erreichbar |
+| F19–F21 | ja, mit nachgebildetem Strava | echte Anmeldung und echter Upload (braucht die Web-Adresse der App) |
+| F22–F26, F28 | ja | – |
+| F27 | von Hand gegen echtes Strava geprüft | – |
+| N3, N5 | ja | – |
+| N1, N2, N4 | Sichtprüfung an Bildschirmfotos | am Lenker, in der Sonne, Akkulaufzeit |

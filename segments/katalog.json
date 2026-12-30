@@ -1,0 +1,178 @@
+{
+ "3551140": {
+  "name": "The Dagobah Kilometer",
+  "distance_m": 984.046,
+  "hoehe_m": 0.0,
+  "kom_time_s": 69
+ },
+ "3551200": {
+  "name": "Dagobah retoure",
+  "distance_m": 988.91,
+  "hoehe_m": 0.4,
+  "kom_time_s": 70
+ },
+ "4130651": {
+  "name": "Lindenallee Retour",
+  "distance_m": 1760.0,
+  "hoehe_m": 0.8,
+  "kom_time_s": 120
+ },
+ "4958920": {
+  "name": "Lindenallee (Bornim) E to W",
+  "distance_m": 1847.3,
+  "hoehe_m": -0.4,
+  "kom_time_s": 139
+ },
+ "5025049": {
+  "name": "Lindenallee",
+  "distance_m": 1904.3,
+  "hoehe_m": 0.0,
+  "kom_time_s": 139
+ },
+ "6405412": {
+  "name": "Deichgraf (Ost-West) 1",
+  "distance_m": 2564.3,
+  "hoehe_m": -0.2,
+  "kom_time_s": 185
+ },
+ "6405435": {
+  "name": "Deichgraf (Ost-West) 2",
+  "distance_m": 1844.5,
+  "hoehe_m": -0.8,
+  "kom_time_s": 124
+ },
+ "7196722": {
+  "name": "Pavet Maulbergallee",
+  "distance_m": 1537.5,
+  "hoehe_m": -10.6,
+  "kom_time_s": 114
+ },
+ "7761602": {
+  "name": "Vom Reiher zur Kuh",
+  "distance_m": 904.2,
+  "hoehe_m": -2.4,
+  "kom_time_s": 67
+ },
+ "7761614": {
+  "name": "Von der Kuh zum Reiher",
+  "distance_m": 903.2,
+  "hoehe_m": 0.2,
+  "kom_time_s": 72
+ },
+ "8270176": {
+  "name": "Voltaireweg Uphill Sprint",
+  "distance_m": 474.5,
+  "hoehe_m": 2.2,
+  "kom_time_s": 37
+ },
+ "9024640": {
+  "name": "Havelradweg | Deponie Deetz",
+  "distance_m": 925.6,
+  "hoehe_m": 18.8,
+  "kom_time_s": 73
+ },
+ "11732386": {
+  "name": "Golm -> Bahnbrücke Werder",
+  "distance_m": 2568.3,
+  "hoehe_m": 0.4,
+  "kom_time_s": 192
+ },
+ "13896148": {
+  "name": "Golmer Damm",
+  "distance_m": 592.0,
+  "hoehe_m": -0.4,
+  "kom_time_s": 39
+ },
+ "14039217": {
+  "name": "blind bend",
+  "distance_m": 617.3,
+  "hoehe_m": 0.0,
+  "kom_time_s": 47
+ },
+ "20003129": {
+  "name": "Erklimme die Pappelallee",
+  "distance_m": 365.8,
+  "hoehe_m": 5.6,
+  "kom_time_s": 23
+ },
+ "28836665": {
+  "name": "Runter nach Schmergow",
+  "distance_m": 532.3,
+  "hoehe_m": -18.2,
+  "kom_time_s": 31
+ },
+ "31766012": {
+  "name": "Preußische Mühle_EP ⭐⭐",
+  "distance_m": 1365.3,
+  "hoehe_m": 10.2,
+  "kom_time_s": 110
+ },
+ "33088674": {
+  "name": "Radbrücke mit Loop - Werder Osterweiterung",
+  "distance_m": 640.7,
+  "hoehe_m": -1.2,
+  "kom_time_s": 47
+ },
+ "33088683": {
+  "name": "Radbrücke mit Loop - Potsdam Westerweiterung",
+  "distance_m": 608.0,
+  "hoehe_m": 1.4,
+  "kom_time_s": 57
+ },
+ "34328616": {
+  "name": "phoeben_welle",
+  "distance_m": 1407.0,
+  "hoehe_m": 3.0,
+  "kom_time_s": 106
+ },
+ "34328648": {
+  "name": "fährsprint",
+  "distance_m": 1642.1,
+  "hoehe_m": -0.6,
+  "kom_time_s": 112
+ },
+ "35557636": {
+  "name": "Schmergow → Phöben",
+  "distance_m": 4139.6,
+  "hoehe_m": -2.4,
+  "kom_time_s": 289
+ },
+ "36680327": {
+  "name": "petit pavet ",
+  "distance_m": 566.0,
+  "hoehe_m": 1.4,
+  "kom_time_s": 35
+ },
+ "37640920": {
+  "name": "Phöben-Werder",
+  "distance_m": 4283.5,
+  "hoehe_m": -3.8,
+  "kom_time_s": 334
+ },
+ "38178253": {
+  "name": "Galliner Damm E -> W",
+  "distance_m": 2626.7,
+  "hoehe_m": 0.6,
+  "kom_time_s": 210
+ },
+ "40069242": {
+  "name": "teamclubmate-deichsprint",
+  "distance_m": 2833.1,
+  "hoehe_m": -0.2,
+  "kom_time_s": 204
+ },
+ "1737331": {
+  "name": "Pavees Maulbeerallee",
+  "distance_m": 1504.72,
+  "kom_time_s": 121,
+  "hoehe_m": 11.3,
+  "quelle": "strava-api"
+ },
+ "16017286": {
+  "name": "Phöbener Str.",
+  "distance_m": 1818.5,
+  "kom_time_s": 125,
+  "hoehe_m": -1.3,
+  "quelle": "strava-api"
+ }
+}

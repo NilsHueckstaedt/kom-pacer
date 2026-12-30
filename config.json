@@ -1,0 +1,250 @@
+{
+  "rider": {
+    "weight_kg": 75.0,
+    "bike_kg": 10.5,
+    "cda": 0.37,
+    "crr": 0.005,
+    "eta": 0.975,
+    "wind_factor": 0.7
+  },
+  "power_curve_w": {
+    "15": 800,
+    "30": 600,
+    "60": 480,
+    "120": 380,
+    "180": 340,
+    "300": 310,
+    "480": 290,
+    "600": 280,
+    "900": 270,
+    "1200": 260,
+    "1800": 245,
+    "2700": 235,
+    "3600": 225
+  },
+  "margin_s": 1,
+  "fallback_weather": {
+    "temp_c": 10.0,
+    "pressure_hpa": 1013.0,
+    "wind_speed": 0.0,
+    "wind_dir": 0
+  },
+  "segments": [
+    {
+      "name": "The Dagobah Kilometer",
+      "kom_time_s": 69,
+      "gpx": "segments/3551140.gpx",
+      "distance_m": 984.046,
+      "strava_id": "3551140",
+      "active": false
+    },
+    {
+      "name": "Dagobah retoure",
+      "kom_time_s": 70,
+      "gpx": "segments/3551200.gpx",
+      "distance_m": 988.91,
+      "strava_id": "3551200",
+      "active": false
+    },
+    {
+      "name": "Lindenallee Retour",
+      "kom_time_s": 120,
+      "gpx": "segments/4130651.gpx",
+      "distance_m": 1760.0,
+      "strava_id": "4130651",
+      "active": false
+    },
+    {
+      "name": "Lindenallee (Bornim) E to W",
+      "kom_time_s": 139,
+      "gpx": "segments/4958920.gpx",
+      "distance_m": 1847.3,
+      "strava_id": "4958920",
+      "active": false
+    },
+    {
+      "name": "Lindenallee",
+      "kom_time_s": 139,
+      "gpx": "segments/5025049.gpx",
+      "distance_m": 1904.3,
+      "strava_id": "5025049",
+      "active": false
+    },
+    {
+      "name": "Deichgraf (Ost-West) 1",
+      "kom_time_s": 185,
+      "gpx": "segments/6405412.gpx",
+      "distance_m": 2564.3,
+      "strava_id": "6405412",
+      "active": false
+    },
+    {
+      "name": "Deichgraf (Ost-West) 2",
+      "kom_time_s": 124,
+      "gpx": "segments/6405435.gpx",
+      "distance_m": 1844.5,
+      "strava_id": "6405435",
+      "active": false
+    },
+    {
+      "name": "Pavet Maulbergallee",
+      "kom_time_s": 114,
+      "gpx": "segments/7196722.gpx",
+      "distance_m": 1537.5,
+      "strava_id": "7196722",
+      "active": false
+    },
+    {
+      "name": "Vom Reiher zur Kuh",
+      "kom_time_s": 67,
+      "gpx": "segments/7761602.gpx",
+      "distance_m": 904.2,
+      "strava_id": "7761602",
+      "active": true
+    },
+    {
+      "name": "Von der Kuh zum Reiher",
+      "kom_time_s": 72,
+      "gpx": "segments/7761614.gpx",
+      "distance_m": 903.2,
+      "strava_id": "7761614",
+      "active": true
+    },
+    {
+      "name": "Voltaireweg Uphill Sprint",
+      "kom_time_s": 37,
+      "gpx": "segments/8270176.gpx",
+      "distance_m": 474.5,
+      "strava_id": "8270176",
+      "active": true
+    },
+    {
+      "name": "Havelradweg | Deponie Deetz",
+      "kom_time_s": 73,
+      "gpx": "segments/9024640.gpx",
+      "distance_m": 925.6,
+      "strava_id": "9024640",
+      "active": false
+    },
+    {
+      "name": "Golm -> Bahnbrücke Werder",
+      "kom_time_s": 192,
+      "gpx": "segments/11732386.gpx",
+      "distance_m": 2568.3,
+      "strava_id": "11732386",
+      "active": false
+    },
+    {
+      "name": "Golmer Damm",
+      "kom_time_s": 39,
+      "gpx": "segments/13896148.gpx",
+      "distance_m": 592.0,
+      "strava_id": "13896148",
+      "active": false
+    },
+    {
+      "name": "blind bend",
+      "kom_time_s": 47,
+      "gpx": "segments/14039217.gpx",
+      "distance_m": 617.3,
+      "strava_id": "14039217",
+      "active": true
+    },
+    {
+      "name": "Erklimme die Pappelallee",
+      "kom_time_s": 23,
+      "gpx": "segments/20003129.gpx",
+      "distance_m": 365.8,
+      "strava_id": "20003129",
+      "active": false
+    },
+    {
+      "name": "Runter nach Schmergow",
+      "kom_time_s": 31,
+      "gpx": "segments/28836665.gpx",
+      "distance_m": 532.3,
+      "strava_id": "28836665",
+      "active": false
+    },
+    {
+      "name": "Preußische Mühle_EP ⭐⭐",
+      "kom_time_s": 110,
+      "gpx": "segments/31766012.gpx",
+      "distance_m": 1365.3,
+      "strava_id": "31766012",
+      "active": false
+    },
+    {
+      "name": "Radbrücke mit Loop - Werder Osterweiterung",
+      "kom_time_s": 47,
+      "gpx": "segments/33088674.gpx",
+      "distance_m": 640.7,
+      "strava_id": "33088674",
+      "active": true
+    },
+    {
+      "name": "Radbrücke mit Loop - Potsdam Westerweiterung",
+      "kom_time_s": 57,
+      "gpx": "segments/33088683.gpx",
+      "distance_m": 608.0,
+      "strava_id": "33088683",
+      "active": true
+    },
+    {
+      "name": "phoeben_welle",
+      "kom_time_s": 106,
+      "gpx": "segments/34328616.gpx",
+      "distance_m": 1407.0,
+      "strava_id": "34328616",
+      "active": false
+    },
+    {
+      "name": "fährsprint",
+      "kom_time_s": 112,
+      "gpx": "segments/34328648.gpx",
+      "distance_m": 1642.1,
+      "strava_id": "34328648",
+      "active": false
+    },
+    {
+      "name": "Schmergow → Phöben",
+      "kom_time_s": 289,
+      "gpx": "segments/35557636.gpx",
+      "distance_m": 4139.6,
+      "strava_id": "35557636",
+      "active": false
+    },
+    {
+      "name": "petit pavet ",
+      "kom_time_s": 35,
+      "gpx": "segments/36680327.gpx",
+      "distance_m": 566.0,
+      "strava_id": "36680327",
+      "active": false
+    },
+    {
+      "name": "Phöben-Werder",
+      "kom_time_s": 334,
+      "gpx": "segments/37640920.gpx",
+      "distance_m": 4283.5,
+      "strava_id": "37640920",
+      "active": false
+    },
+    {
+      "name": "Galliner Damm E -> W",
+      "kom_time_s": 210,
+      "gpx": "segments/38178253.gpx",
+      "distance_m": 2626.7,
+      "strava_id": "38178253",
+      "active": false
+    },
+    {
+      "name": "teamclubmate-deichsprint",
+      "kom_time_s": 204,
+      "gpx": "segments/40069242.gpx",
+      "distance_m": 2833.1,
+      "strava_id": "40069242",
+      "active": false
+    }
+  ]
+}

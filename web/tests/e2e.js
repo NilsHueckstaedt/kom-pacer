@@ -1,0 +1,350 @@
+// End-to-End-Tests im emulierten iPhone (Playwright/Chromium).
+//   node web/tests/e2e.js            alle Tests
+//   node web/tests/e2e.js --online   zusätzlich Tests gegen die echten Karten-/Routing-/Radar-Dienste
+// Jeder Test nennt die Anforderung(en) aus docs/SPEC.md, die er abdeckt.
+const { chromium, devices } = require("playwright");
+const fs = require("fs"), path = require("path"), http = require("http");
+require("../core.js");
+const KP = globalThis.KP, WEB = path.join(__dirname, ".."), ROOT = path.join(WEB, "..");
+const ONLINE = process.argv.includes("--online");
+const SHOTS = path.join(WEB, "screenshots");
+
+// ---------- Hilfen ----------
+const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".webmanifest": "application/manifest+json" };
+const server = http.createServer((req, res) => {
+  const f = path.join(WEB, decodeURIComponent(req.url.split("?")[0]).replace(/^\/$/, "/index.html"));
+  if (!f.startsWith(WEB) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { "content-type": MIME[path.extname(f)] || "application/octet-stream" });
+  fs.createReadStream(f).pipe(res);
+});
+const cat = JSON.parse(fs.readFileSync(path.join(ROOT, "segments/katalog.json")));
+function rawSeg(id) {
+  const gpx = fs.readFileSync(path.join(ROOT, `segments/${id}.gpx`), "utf8");
+  const pts = [...gpx.matchAll(/lat="([-\d.]+)" lon="([-\d.]+)"><ele>([-\d.]+)/g)].map((m) => [+m[1], +m[2], +m[3]]);
+  return { id, name: cat[id].name, kom: cat[id].kom_time_s, dist: cat[id].distance_m, pts };
+}
+const results = [];
+function check(req, name, ok, detail) {
+  results.push({ req, name, ok: !!ok, detail });
+  console.log(`${ok ? "  ok  " : "FEHLER"} [${req}] ${name}${detail ? "  – " + detail : ""}`);
+}
+// Bluetooth-Attrappen: Powermeter (Leistung + Kurbelumdrehungen 90/min) und Pulsgurt
+function mockSensors(watts, bpm) {
+  const mk = (fill, ms) => { const ch = new EventTarget(); ch.startNotifications = async () => setInterval(() => { ch.value = fill(); ch.dispatchEvent(new Event("characteristicvaluechanged")); }, ms); return ch; };
+  let revs = 0, tm = 0;
+  const pm = mk(() => { const dv = new DataView(new ArrayBuffer(8)); dv.setUint16(0, 0x20, true); dv.setInt16(2, watts, true); revs += 1; tm = (tm + 683) % 65536; dv.setUint16(4, revs, true); dv.setUint16(6, tm, true); return dv; }, 667);
+  const hrm = mk(() => { const dv = new DataView(new ArrayBuffer(2)); dv.setUint8(0, 0); dv.setUint8(1, bpm); return dv; }, 1000);
+  const dev = (name, ch) => { const d = new EventTarget(); d.name = name; d.gatt = { connect: async () => ({ getPrimaryService: async () => ({ getCharacteristic: async () => ch }) }) }; return d; };
+  Object.defineProperty(navigator, "bluetooth", { value: { requestDevice: async (o) => (o.filters[0].services[0] === "heart_rate" ? dev("Pulsgurt", hrm) : dev("Powermeter", pm)) }, configurable: true });
+}
+// Externe Dienste abschalten bzw. nachbilden, damit die Tests ohne Internet reproduzierbar sind
+async function offline(page, routeCoords) {
+  await page.route(/tile\.openstreetmap\.org|tilecache\.rainviewer\.com/, (r) => r.fulfill({ contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64") }));
+  await page.route(/api\.open-meteo\.com/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ current: { temperature_2m: 8, surface_pressure: 1005, wind_speed_10m: 4, wind_direction_10m: 270 } }) }));
+  await page.route(/api\.rainviewer\.com/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ host: "https://tilecache.rainviewer.com", radar: { past: [{ time: 1798578000, path: "/v2/radar/test" }] } }) }));
+  await page.route(/photon\.komoot\.io/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ features: [
+    { properties: { name: "Testziel", city: "Teststadt", country: "Deutschland" }, geometry: { coordinates: routeCoords[routeCoords.length - 1] } }] }) }));
+  await page.route(/routing\.openstreetmap\.de/, (r) => {
+    // Route ab der angefragten Startposition: bei Neuberechnung direkt zum Ziel
+    const m = r.request().url().match(/driving\/([-\d.]+),([-\d.]+);/), from = [+m[1], +m[2]];
+    const near = KP.haversine(from[1], from[0], routeCoords[0][1], routeCoords[0][0]) < 30;
+    const coords = near ? routeCoords : [from, routeCoords[routeCoords.length - 1]];
+    const steps = near
+      ? [{ distance: 300, name: "Startweg", maneuver: { type: "depart" } }, { distance: 400, name: "Testallee", maneuver: { type: "turn", modifier: "left" } },
+         { distance: 0, name: "", maneuver: { type: "arrive" } }]
+      : [{ distance: 500, name: "", maneuver: { type: "depart" } }, { distance: 0, name: "", maneuver: { type: "arrive" } }];
+    r.fulfill({ contentType: "application/json", body: JSON.stringify({ code: "Ok", routes: [{ geometry: { coordinates: coords }, legs: [{ steps }] }] }) });
+  });
+}
+async function newPage(browser, geo, init) {
+  const ctx = await browser.newContext({ ...devices["iPhone 14"], permissions: ["geolocation"], geolocation: { ...geo, accuracy: 5 } });
+  const page = await ctx.newPage();
+  page.errs = [];
+  page.on("pageerror", (e) => page.errs.push(e.message));
+  if (init) await page.addInitScript(init.fn, init.arg);
+  return { ctx, page };
+}
+const txt = (page, id) => page.textContent("#" + id);
+const num = async (page, id) => parseFloat((await txt(page, id)).replace(",", "."));
+
+// ---------- Tests ----------
+async function testBikeComputerAndKom(browser) {
+  console.log("\nFahrradcomputer, Sensoren, Aufzeichnung, KOM-Anzeige");
+  const raw = rawSeg("33088683"), seg = KP.buildSegment(raw);
+  const b0 = seg.secs[0].b * Math.PI / 180, mLat = 1 / 111320, mLon = 1 / (111320 * seg.cosLat);
+  const at = (pos) => {
+    if (pos < 0) return { latitude: seg.lat[0] + pos * Math.cos(b0) * mLat, longitude: seg.lon[0] + pos * Math.sin(b0) * mLon };
+    if (pos <= seg.total) return { latitude: KP.interp(seg.d, seg.lat, pos), longitude: KP.interp(seg.d, seg.lon, pos) };
+    const n = seg.lat.length - 1, be = seg.secs[seg.secs.length - 1].b * Math.PI / 180;
+    return { latitude: seg.lat[n] + (pos - seg.total) * Math.cos(be) * mLat, longitude: seg.lon[n] + (pos - seg.total) * Math.sin(be) * mLon };
+  };
+  const { ctx, page } = await newPage(browser, at(-250), { fn: (r) => { localStorage.setItem("kp_segs", JSON.stringify([r])); }, arg: raw });
+  await page.addInitScript(`(${mockSensors})(410, 171)`);
+  await offline(page, [[13, 52], [13.001, 52]]);
+  await page.goto(URL);
+  await page.click('#tabs button[data-v="setup"]');
+  await page.click("#ble"); await page.click("#bleHr"); await page.waitForTimeout(400);
+  check("F3", "Powermeter und Pulsgurt lassen sich verbinden", /Verbunden/.test(await txt(page, "bleHint")) && /Verbunden/.test(await txt(page, "hrHint")));
+  await page.click('#tabs button[data-v="dash"]');
+  await page.click("#recBtn");
+  const V = 11;
+  let pos = -250, sawDash = null, sawKom = null, viewAtStart = null;
+  for (let i = 0; i < 82; i++) {
+    await ctx.setGeolocation({ ...at(pos), accuracy: 5 });
+    await page.waitForTimeout(1000);
+    pos += V;
+    if (i === 12) {
+      sawDash = { spd: await num(page, "spd"), pow: await num(page, "dPow"), hr: await num(page, "dHr"), cad: await num(page, "dCad"), strip: await txt(page, "komStrip") };
+      await page.screenshot({ path: path.join(SHOTS, "daten.png") });
+    }
+    if (i === 40) {
+      sawKom = await page.evaluate(() => ({ view: document.querySelector(".view.on").id, state: __kp.S.state, soll: +target.textContent, ist: +ist.textContent, lbl: istLbl.textContent, rest: rest.textContent, needle: parseFloat(needle.style.left),
+        live: getComputedStyle(live).display === "none" ? "versteckt" : livePow.textContent + "/" + liveHr.textContent }));
+      await page.screenshot({ path: path.join(SHOTS, "kom.png") });
+    }
+  }
+  check("F1", "Geschwindigkeit aus GPS (soll 39,6 km/h)", Math.abs(sawDash.spd - V * 3.6) < 4, sawDash.spd + " km/h");
+  check("F3", "Leistung, Puls, Trittfrequenz werden angezeigt", sawDash.pow === 410 && sawDash.hr === 171 && Math.abs(sawDash.cad - 90) <= 1, `${sawDash.pow} W, ${sawDash.hr} bpm, ${sawDash.cad} U/min`);
+  check("F6", "Hinweis auf nächstes KOM-Segment mit Entfernung", /KOM-Start in \d+ m/.test(sawDash.strip), sawDash.strip);
+  check("F28", "Leistung und Puls bleiben auf dem KOM-Bildschirm sichtbar", sawKom.live === "410/171", sawKom.live);
+  check("F7", "Automatischer Wechsel zum KOM-Bildschirm im Segment", sawKom.view === "ride" && sawKom.state === 1);
+  check("F8", "Soll-Leistung plausibel (200–700 W) und Zeiger nutzt Powermeter", sawKom.soll > 200 && sawKom.soll < 700 && sawKom.ist === 410 && /Powermeter/.test(sawKom.lbl), `Soll ${sawKom.soll} W, Ist ${sawKom.ist} W`);
+  const expNeedle = Math.max(0, Math.min(1, (410 / sawKom.soll - 0.8) / 0.4)) * 100;
+  check("F9", "Zeigerposition im Farbbalken entspricht Ist/Soll", Math.abs(sawKom.needle - expNeedle) < 6, `${sawKom.needle.toFixed(0)} % (erwartet ${expNeedle.toFixed(0)} %)`);
+  const end = await page.evaluate(() => ({ state: __kp.S.state, result: __kp.S.result, view: document.querySelector(".view.on").id, rec: __kp.rec(), tcx: __kp.tcx() }));
+  const expT = seg.total / V;
+  check("F10", "Segmentzeit wird auf ±0,5 s gemessen", end.state === 2 && Math.abs(end.result - expT) < 0.5, `${end.result.toFixed(2)} s (rechnerisch ${expT.toFixed(2)} s)`);
+  const expDist = 81 * V;
+  check("F4", "Distanz und Fahrzeit der Aufzeichnung stimmen (±4 %)", Math.abs(end.rec.dist - expDist) / expDist < 0.04 && Math.abs(end.rec.mov - 81) <= 2, `${Math.round(end.rec.dist)} m, ${end.rec.mov} s`);
+  const tp = (end.tcx.match(/<Trackpoint>/g) || []).length;
+  check("F5", "Export enthält Position, Leistung, Puls, Trittfrequenz", tp >= 78 && /<ns3:Watts>410<\/ns3:Watts>/.test(end.tcx) && /<Value>171<\/Value>/.test(end.tcx) && /<Cadence>90<\/Cadence>/.test(end.tcx) && /<\/TrainingCenterDatabase>\s*$/.test(end.tcx), tp + " Trackpoints");
+  // Aufzeichnung übersteht Neuladen
+  await page.click('#tabs button[data-v="dash"]'); await page.click("#recBtn"); await page.reload(); await page.waitForTimeout(800);
+  const again = await page.evaluate(() => __kp.rec().samples.length);
+  check("N3", "Aufzeichnung bleibt nach Neuladen der Seite erhalten", again >= 78, again + " Messpunkte");
+  check("N5", "Keine Skriptfehler", page.errs.length === 0, page.errs.join("; "));
+  await ctx.close();
+}
+
+async function testKomSimulation(browser) {
+  console.log("\nKOM-Berechnung in der Probefahrt (virtueller Fahrer folgt der Anzeige)");
+  for (const [id, wind] of [["33088683", ""], ["7761614", "4"]]) {
+    const raw = rawSeg(id);
+    const { ctx, page } = await newPage(browser, { latitude: 52, longitude: 13 }, { fn: ([r, w]) => { localStorage.setItem("kp_segs", JSON.stringify([r])); localStorage.setItem("kp_cfg", JSON.stringify({ mws: w, mwd: "270" })); window.__simFast = true; }, arg: [raw, wind] });
+    await offline(page, [[13, 52], [13.001, 52]]);
+    await page.goto(URL);
+    await page.click('#tabs button[data-v="setup"]');
+    await page.click("#sim");
+    await page.waitForFunction(() => window.__simDone, null, { timeout: 60000 });
+    const r = await page.evaluate(() => ({ result: __kp.S.result, kom: __kp.S.seg.kom, big: target.textContent, status: document.getElementById("status").textContent }));
+    check("F8", `${raw.name.slice(0, 28)}${wind ? " bei 4 m/s Wind" : ""}: Ankunft 1 s unter KOM (±0,7 s)`, Math.abs(r.result - (r.kom - 1)) < 0.7 && /unterboten/.test(r.status), `${r.result.toFixed(2)} s, KOM ${r.kom} s`);
+    await ctx.close();
+  }
+}
+
+async function testNavigation(browser) {
+  console.log("\nKarte, Zielsuche, Navigation, Neuberechnung, Regenradar");
+  // Testroute: 300 m nach Norden, dann links 400 m nach Westen
+  const la0 = 52.4, lo0 = 13.06, mLat = 1 / 111320, mLon = 1 / (111320 * Math.cos(la0 * Math.PI / 180));
+  const coords = [];
+  for (let d = 0; d <= 300; d += 20) coords.push([lo0, la0 + d * mLat]);
+  for (let d = 20; d <= 400; d += 20) coords.push([lo0 - d * mLon, la0 + 300 * mLat]);
+  const { ctx, page } = await newPage(browser, { latitude: la0, longitude: lo0 });
+  await page.addInitScript(`(${mockSensors})(245, 152)`);
+  await offline(page, coords);
+  await page.goto(URL);
+  await page.click('#tabs button[data-v="setup"]'); await page.click("#ble"); await page.click("#bleHr");
+  await page.click('#tabs button[data-v="map-view"]');
+  await page.waitForTimeout(1500);
+  check("F11", "Karte wird angezeigt und auf die eigene Position zentriert", await page.evaluate(() => !!document.querySelector("#map .leaflet-tile") && !!document.querySelector(".me")));
+  await page.fill("#q", "Testziel");
+  await page.waitForSelector("#results button", { timeout: 5000 });
+  check("F12", "Zielsuche liefert Treffer mit Entfernung", /Testziel/.test(await txt(page, "results")) && /km/.test(await txt(page, "results")));
+  await page.click("#results button");
+  await page.waitForFunction(() => window.__nav.route(), null, { timeout: 10000 });
+  const r0 = await page.evaluate(() => ({ total: __nav.route().total, steps: __nav.route().steps.map((s) => [Math.round(s.d), s.text]) }));
+  check("F13", "Route wird berechnet (700 m, Hinweis „links“ bei 300 m, Ziel am Ende)", Math.abs(r0.total - 700) < 10 && r0.steps.length === 2 && r0.steps[0][0] === 300 && /Links abbiegen · Testallee/.test(r0.steps[0][1]), JSON.stringify(r0.steps));
+  await page.screenshot({ path: path.join(SHOTS, "karte-route.png") });
+  // 150 m fahren -> „150 m, Links abbiegen“
+  const snaps = {};
+  let pos = 0;
+  const along = (p) => (p <= 300 ? { latitude: la0 + p * mLat, longitude: lo0 } : { latitude: la0 + 300 * mLat, longitude: lo0 - (p - 300) * mLon });
+  for (let i = 1; i <= 46; i++) {
+    pos = Math.min(700, pos + 10);
+    // ab 450 m: absichtlich geradeaus nach Süden von der Route abweichen
+    const p = i <= 45 ? along(pos) : along(pos);
+    await ctx.setGeolocation({ ...p, accuracy: 5 });
+    await page.waitForTimeout(1000);
+    if (i === 15) { snaps.before = await page.evaluate(() => ({ live: getComputedStyle(live).display === "none" ? "versteckt" : livePow.textContent + "/" + liveHr.textContent, d: turnDist.textContent, t: turnText.textContent, km: routeKm.textContent, eta: routeEta.textContent })); await page.screenshot({ path: path.join(SHOTS, "karte-navigation.png") }); }
+    if (i === 29) snaps.atTurn = await page.evaluate(() => ({ d: turnDist.textContent, t: turnText.textContent }));
+    if (i === 40) snaps.after = await page.evaluate(() => ({ d: turnDist.textContent, t: turnText.textContent, km: routeKm.textContent }));
+  }
+  check("F28", "Leistung und Puls sind auf der Karte während der Navigation sichtbar", snaps.before.live === "245/152", snaps.before.live);
+  check("F14", "Abbiegehinweis mit Entfernung vor der Kreuzung", snaps.before.d === "150 m" && /Links abbiegen/.test(snaps.before.t), `${snaps.before.d} · ${snaps.before.t}`);
+  check("F14", "„Jetzt“ direkt an der Kreuzung", snaps.atTurn.d === "Jetzt" || snaps.atTurn.d === "10 m", snaps.atTurn.d);
+  check("F15", "Reststrecke und Ankunftszeit werden angezeigt", snaps.before.km === "550 m" && /min · an \d\d:\d\d/.test(snaps.before.eta), `${snaps.before.km}, ${snaps.before.eta}`);
+  check("F14", "Nach dem Abbiegen: Entfernung zum Ziel", /Ziel erreicht/.test(snaps.after.t) && snaps.after.km === "300 m", `${snaps.after.d} · ${snaps.after.t}`);
+  // Route verlassen: 10 s lang 15 m/s nach Süden
+  let lat = la0 + 300 * mLat, lon = lo0 - 160 * mLon;
+  for (let i = 0; i < 12; i++) { lat -= 15 * mLat; await ctx.setGeolocation({ latitude: lat, longitude: lon, accuracy: 5 }); await page.waitForTimeout(1000); }
+  const re = await page.evaluate(() => ({ total: __nav.route().total, n: __nav.route().lat.length, off: __nav.state().off }));
+  check("F16", "Neuberechnung nach Verlassen der Route", re.n === 2 && re.off < 30, `neue Route ${Math.round(re.total)} m ab aktueller Position`);
+  // Regenradar
+  await page.click("#radarBtn"); await page.waitForTimeout(1200);
+  const radar = await page.evaluate(() => ({ lbl: radarLbl.textContent, shown: getComputedStyle(radarLbl).display, tiles: [...document.querySelectorAll("#map img")].some((i) => /rainviewer/.test(i.src)) }));
+  check("F17", "Regenradar lässt sich einblenden (Zeitstempel sichtbar)", radar.shown === "block" && /Regenradar \d\d:\d\d Uhr/.test(radar.lbl) && radar.tiles, radar.lbl);
+  await page.click("#radarBtn");
+  check("F17", "Regenradar lässt sich wieder ausblenden", await page.evaluate(() => getComputedStyle(radarLbl).display === "none"));
+  // GPX-Route
+  await page.click("#routeStop");
+  check("F13", "Navigation beenden zeigt wieder die Zielsuche", await page.evaluate(() => !__nav.route() && getComputedStyle(searchBox).display === "flex"));
+  const gpx = '<gpx><trk><trkseg>' + coords.map((c) => `<trkpt lat="${c[1]}" lon="${c[0]}"></trkpt>`).join("") + "</trkseg></trk></gpx>";
+  await page.evaluate((g) => __nav.loadGpx(g), gpx);
+  const g = await page.evaluate(() => ({ total: __nav.route().total, steps: __nav.route().steps.map((s) => [Math.round(s.d), s.text]) }));
+  check("F18", "GPX-Route laden: Abbiegehinweis wird aus dem Verlauf erkannt", Math.abs(g.total - 700) < 10 && g.steps.length === 2 && Math.abs(g.steps[0][0] - 300) <= 20 && /Links/.test(g.steps[0][1]), JSON.stringify(g.steps));
+  check("N5", "Keine Skriptfehler", page.errs.length === 0, page.errs.join("; "));
+  await ctx.close();
+}
+
+async function testStrava(browser) {
+  console.log("\nStrava: Anmeldung, Token-Erneuerung, Hochladen");
+  const { ctx, page } = await newPage(browser, { latitude: 52.4, longitude: 13.06 });
+  await offline(page, [[13, 52], [13.001, 52]]);
+  const calls = { token: [], uploads: [], polls: 0 };
+  let net = true;
+  await page.route(/www\.strava\.com\/oauth\/authorize/, (r) => {
+    const u = new (require("url").URL)(r.request().url()); calls.auth = Object.fromEntries(u.searchParams);
+    r.fulfill({ status: 302, headers: { location: `${u.searchParams.get("redirect_uri")}?state=${u.searchParams.get("state")}&code=CODE123&scope=read,activity:write` } });
+  });
+  await page.route(/www\.strava\.com\/oauth\/token/, (r) => {
+    const p = Object.fromEntries(new URLSearchParams(r.request().postData())); calls.token.push(p);
+    // erster Token läuft sofort ab -> App muss vor dem Hochladen erneuern
+    r.fulfill({ contentType: "application/json", body: JSON.stringify({ access_token: "ACC" + calls.token.length, refresh_token: "REF" + calls.token.length,
+      expires_at: Math.floor(Date.now() / 1000) + (calls.token.length === 1 ? 60 : 21600), athlete: { firstname: "Test", lastname: "Fahrer" } }) });
+  });
+  await page.route(/www\.strava\.com\/api\/v3\/uploads/, (r) => {
+    if (!net) return r.abort("internetdisconnected");
+    const q = r.request();
+    if (q.method() === "POST") { calls.uploads.push({ auth: q.headers().authorization, body: q.postData() || "" }); return r.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ id: 7, activity_id: null, error: null }) }); }
+    calls.polls++;
+    r.fulfill({ contentType: "application/json", body: JSON.stringify({ id: 7, activity_id: calls.polls >= 2 ? 4711 : null, error: null }) });
+  });
+  await page.addInitScript(() => { window.__stFast = true; });
+  await page.goto(URL);
+  await page.click('#tabs button[data-v="setup"]');
+  await page.fill("#stCid", "12345"); await page.fill("#stSecret", "geheim");
+  await page.click("#stConnect");
+  await page.waitForFunction(() => window.__strava && window.__strava.connected(), null, { timeout: 10000 });
+  const a = calls.auth || {};
+  check("F19", "Anmeldung fordert Lese- und Upload-Recht an und kehrt zur App zurück", a.scope === "read,activity:write" && a.response_type === "code" && /index\.html$/.test(a.redirect_uri) && !/code=/.test(page.url()), a.scope);
+  check("F19", "Code wird gegen Token getauscht, Status „Verbunden als …“", calls.token[0].grant_type === "authorization_code" && calls.token[0].code === "CODE123" && /Verbunden als Test Fahrer/.test(await txt(page, "stStatus")), await txt(page, "stStatus"));
+  // kurze Fahrt aufzeichnen
+  await page.click('#tabs button[data-v="dash"]');
+  await page.click("#recBtn");
+  for (let i = 0; i < 8; i++) { await ctx.setGeolocation({ latitude: 52.4 + i * 0.0001, longitude: 13.06, accuracy: 5 }); await page.waitForTimeout(1000); }
+  await page.click("#recBtn");
+  const n0 = await page.evaluate(() => __kp.rec().samples.length);
+  check("F20", "Knopf nach der Fahrt heißt „Zu Strava hochladen“", (await txt(page, "saveBtn")) === "Zu Strava hochladen" && n0 >= 5, n0 + " Messpunkte");
+  // ohne Netz: Aufzeichnung muss erhalten bleiben
+  net = false;
+  await page.click("#saveBtn"); await page.waitForTimeout(600);
+  const off = await page.evaluate(() => ({ n: __kp.rec().samples.length, pending: __strava.state().pending, toast: toast.textContent }));
+  check("F21", "Ohne Internet bleibt die Fahrt gespeichert und wird vorgemerkt", off.n === n0 && off.pending === true && /Kein Internet/.test(off.toast), off.toast);
+  // Netz wieder da -> automatischer zweiter Versuch
+  net = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await page.waitForFunction(() => __kp.rec().samples.length === 0, null, { timeout: 10000 }).catch(() => {});
+  const on = await page.evaluate(() => ({ n: __kp.rec().samples.length, last: __strava.state().last, toast: toast.textContent, btn: recBtn.textContent }));
+  const up = calls.uploads[calls.uploads.length - 1] || { body: "" };
+  check("F21", "Sobald Netz da ist, wird automatisch hochgeladen", calls.uploads.length === 1 && on.last && on.last.id === 4711, on.toast);
+  check("F19", "Abgelaufener Token wird vorher automatisch erneuert", calls.token.length === 2 && calls.token[1].grant_type === "refresh_token" && calls.token[1].refresh_token === "REF1" && up.auth === "Bearer ACC2");
+  check("F20", "Hochgeladene Datei ist die TCX-Fahrt mit allen Messpunkten", /name="data_type"\r\n\r\ntcx/.test(up.body) && (up.body.match(/<Trackpoint>/g) || []).length === n0 && /name="external_id"\r\n\r\nkompacer-\d+/.test(up.body), (up.body.match(/<Trackpoint>/g) || []).length + " Trackpoints");
+  check("F20", "Nach Bestätigung durch Strava ist die App bereit für die nächste Fahrt", on.n === 0 && on.btn === "Start" && /Fahrt ist bei Strava/.test(on.toast), on.toast);
+  check("N5", "Keine Skriptfehler", page.errs.length === 0, page.errs.join("; "));
+  await ctx.close();
+}
+
+async function testTraining(browser) {
+  console.log("\nTrainingsplan: Import, Ziel-Leistung, Ablauf");
+  const { ctx, page } = await newPage(browser, { latitude: 52.4, longitude: 13.06 });
+  await page.addInitScript(`(${mockSensors})(300, 150)`);
+  await offline(page, [[13, 52], [13.001, 52]]);
+  await page.goto(URL);
+  await page.click('#tabs button[data-v="setup"]');
+  await page.click("#ble"); await page.click("#bleHr"); await page.waitForTimeout(2200); await page.fill("#ftp", "250"); await page.click('#tabs button[data-v="train"]');
+  // Texteingabe
+  await page.fill("#planText", "Schwelle kurz\n" + new Date().toISOString().slice(0, 10) + "\n10min 60%\n3x 4min 100% / 2min 50%\nrampe 5min 60-40%\n90s 320W\n5min frei");
+  await page.click("#planAdd");
+  const p = await page.evaluate(() => { const w = __train.plan()[0]; return { name: w.name, n: w.steps.length, sum: w.steps.reduce((a, s) => a + s.dur, 0), w0: __train.watts(w.steps[0], 0), w1: __train.watts(w.steps[1], 0), wr: __train.watts(w.steps[7], 150), wa: __train.watts(w.steps[8], 0), wf: __train.watts(w.steps[9], 0), card: document.querySelector(".wk").className, small: document.querySelector(".wk small").textContent }; });
+  check("F22", "Text-Import: Abschnitte, Wiederholungen, Rampe, Watt, frei", p.name === "Schwelle kurz" && p.n === 10 && p.sum === 600 + 3 * 360 + 300 + 90 + 300, `${p.n} Abschnitte, ${p.sum / 60} min`);
+  check("F23", "Ziel-Watt aus FTP 250: 60 % = 150 W, 100 % = 250 W, Rampenmitte 125 W, 320 W fest", p.w0 === 150 && p.w1 === 250 && p.wr === 125 && p.wa === 320 && p.wf === null, [p.w0, p.w1, p.wr, p.wa, p.wf].join(", "));
+  check("F24", "Training von heute ist hervorgehoben", /today/.test(p.card) && /^Heute · 40 min/.test(p.small), p.small);
+  // ZWO-Datei
+  const zwo = '<workout_file><name>VO2max 3x3</name><workout><Warmup Duration="600" PowerLow="0.45" PowerHigh="0.75"/><IntervalsT Repeat="3" OnDuration="180" OffDuration="180" OnPower="1.15" OffPower="0.5"/><SteadyState Duration="300" Power="0.6"/><Cooldown Duration="300" PowerLow="0.6" PowerHigh="0.4"/></workout></workout_file>';
+  await page.setInputFiles("#planFile", { name: "2027-01-02-vo2.zwo", mimeType: "text/xml", buffer: Buffer.from(zwo) });
+  await page.waitForFunction(() => __train.plan().length === 2);
+  const z = await page.evaluate(() => { const w = __train.plan()[1]; return { name: w.name, date: w.date, n: w.steps.length, sum: w.steps.reduce((a, s) => a + s.dur, 0), on: __train.watts(w.steps[1], 0) }; });
+  check("F22", "ZWO-Import: Name, Datum aus Dateiname, Intervalle", z.name === "VO2max 3x3" && z.date === "2027-01-02" && z.n === 9 && z.sum === 2280 && z.on === 288, `${z.n} Abschnitte, Intervall ${z.on} W`);
+  // kurzes Workout abfahren (Zeitraffer 4x): 8 s @ 120 % (=300 W), 8 s @ 80 % (=200 W)
+  await page.fill("#planText", "Test\n8s 120%\n8s 80%"); await page.click("#planAdd");
+  await page.evaluate(() => { window.__wkSpeed = 4; __train.start(__train.plan()[2].id); });
+  await page.waitForTimeout(1100);
+  const s1 = await page.evaluate(() => ({ tg: wkTarget.textContent, ist: wkIst.textContent, step: wkStep.textContent, next: wkNext.textContent, needle: parseFloat(wkNeedle.style.left), live: livePow.textContent + "/" + liveHr.textContent, rec: __kp.rec().on, run: document.getElementById("train").classList.contains("run") }));
+  await page.screenshot({ path: path.join(SHOTS, "training-lauf.png") });
+  check("F25", "Workout-Anzeige: Ziel 300 W, Ist 300 W, Zeiger mittig (grün), Vorschau", s1.run && s1.tg === "300" && s1.ist === "300" && Math.abs(s1.needle - 50) < 2 && /Abschnitt 1 von 2/.test(s1.step) && /Danach: 0:08 · 200 W/.test(s1.next), `${s1.tg} W / ${s1.ist} W, Zeiger ${s1.needle} %, ${s1.next}`);
+  check("F28", "Leistung und Puls bleiben im Training sichtbar", s1.live === "300/150", s1.live);
+  check("F25", "Start des Workouts startet die Aufzeichnung", s1.rec === true);
+  await page.waitForTimeout(2000);
+  const s2 = await page.evaluate(() => ({ tg: wkTarget.textContent, step: wkStep.textContent, needle: parseFloat(wkNeedle.style.left) }));
+  check("F25", "Automatischer Wechsel in Abschnitt 2 (200 W, Zeiger rechts im Blauen)", s2.tg === "200" && /Abschnitt 2 von 2/.test(s2.step) && s2.needle === 100, `${s2.tg} W, Zeiger ${s2.needle} %`);
+  await page.waitForFunction(() => !__train.run(), null, { timeout: 8000 }).catch(() => {});
+  const d = await page.evaluate(() => ({ w: __train.plan()[2], msg: planMsg.textContent, title: __kp.rec().title }));
+  check("F26", "Nach dem letzten Abschnitt: erledigt, Ø-Leistung gegen Ziel gespeichert", !!d.w.done && d.w.result && d.w.result.avg === 300 && Math.abs(d.w.result.target - 250) <= 15, d.msg);
+  check("F26", "Aufzeichnung trägt den Namen des Trainings (für Strava)", d.title === "Test");
+  await page.reload(); await page.click('#tabs button[data-v="train"]');
+  check("N3", "Trainingsplan bleibt nach Neuladen erhalten", await page.evaluate(() => __train.plan().length === 3 && /Erledigt/.test(document.getElementById("planList").textContent)));
+  await page.screenshot({ path: path.join(SHOTS, "training.png"), fullPage: false });
+  check("N5", "Keine Skriptfehler", page.errs.length === 0, page.errs.join("; "));
+  await ctx.close();
+}
+
+async function testOnline(browser) {
+  console.log("\nEchte Dienste (Karte, Routing, Radar, Wetter)");
+  const { ctx, page } = await newPage(browser, { latitude: 52.3989, longitude: 13.0586 });
+  const status = {};
+  page.on("response", (r) => { const h = new (require("url").URL)(r.url()).host; if (!/127\.0\.0\.1/.test(h)) status[h] = status[h] || r.status(); });
+  await page.goto(URL);
+  await page.click('#tabs button[data-v="map-view"]');
+  await page.waitForTimeout(4000);
+  check("F11", "Kartenkacheln von OpenStreetMap laden", status["tile.openstreetmap.org"] === 200, "HTTP " + status["tile.openstreetmap.org"]);
+  await page.evaluate(() => __nav.navigateTo({ name: "Werder (Havel)", lat: 52.378, lon: 12.934 }));
+  await page.waitForFunction(() => window.__nav.route(), null, { timeout: 30000 }).catch(() => {});
+  const r = await page.evaluate(() => (__nav.route() ? { km: __nav.route().total / 1000, steps: __nav.route().steps.length, first: __nav.route().steps[0].text } : null));
+  check("F13", "Echte Fahrradroute Potsdam → Werder (10–20 km, mit Abbiegehinweisen)", r && r.km > 10 && r.km < 20 && r.steps > 5, r ? `${r.km.toFixed(1)} km, ${r.steps} Hinweise, erster: ${r.first}` : "keine Route");
+  await page.waitForTimeout(4000);
+  await page.screenshot({ path: path.join(SHOTS, "karte-echt.png") });
+  await page.click("#radarBtn"); await page.waitForTimeout(4000);
+  check("F17", "Echtes Regenradar lädt", /Regenradar \d\d:\d\d Uhr/.test(await txt(page, "radarLbl")), await txt(page, "radarLbl"));
+  await page.screenshot({ path: path.join(SHOTS, "karte-radar.png") });
+  check("F2", "Wetterdienst erreichbar", status["api.open-meteo.com"] === 200, "HTTP " + status["api.open-meteo.com"]);
+  await ctx.close();
+}
+
+let URL;
+(async () => {
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  URL = `http://127.0.0.1:${server.address().port}/index.html`;
+  fs.mkdirSync(SHOTS, { recursive: true });
+  const browser = await chromium.launch();
+  const only = process.argv.find((a) => a.startsWith("--only="));
+  const tests = { kom: testKomSimulation, rad: testBikeComputerAndKom, nav: testNavigation, strava: testStrava, plan: testTraining };
+  try {
+    for (const [k, t] of Object.entries(tests)) if (!only || only === "--only=" + k) await t(browser);
+    if (ONLINE) await testOnline(browser);
+  } catch (e) { check("–", "Testlauf abgebrochen", false, e.message.split("\n")[0]); }
+  await browser.close(); server.close();
+  const bad = results.filter((r) => !r.ok);
+  console.log(`\n${results.length - bad.length} von ${results.length} Prüfungen bestanden.`);
+  fs.writeFileSync(path.join(__dirname, "ergebnis.json"), JSON.stringify(results, null, 1));
+  process.exit(bad.length ? 1 : 0);
+})();

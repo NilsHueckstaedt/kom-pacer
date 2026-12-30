@@ -1,0 +1,300 @@
+// KOM Pacer – Karte, Zielsuche, Navigation mit Abbiegehinweisen, Regenradar
+(function () {
+  const kp = window.__kp, KP = window.KP, L = window.L, $ = (id) => document.getElementById(id);
+  const RAD = Math.PI / 180;
+  let map = null, me = null, follow = true, firstFix = true, heading = 0, lastPos = null;
+  let routeLine = null, destMarker = null, segLayer = null, radarLayer = null, radarTimer = null;
+  let route = null;       // {lat, lon, d, x, y, cosLat, total, steps:[{d, text, say, icon}], dest, kind}
+  let prog = 0, off = 0, offCount = 0, lastReroute = 0, spoken = {}, arrivedAt = 0, busy = false;
+  let voice = kp.store.get("kp_voice", true);
+
+  // ---------- Karte ----------
+  function initMap() {
+    if (map || !L) return;
+    const f = kp.fix();
+    map = L.map("map", { zoomControl: false }).setView(f ? [f.lat, f.lon] : [52.4, 13.06], f ? 16 : 12);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+    map.attributionControl.setPrefix(false);
+    map.on("dragstart", () => { follow = false; $("locBtn").classList.remove("on"); });
+    map.on("contextmenu", (e) => navigateTo({ name: "Markierter Punkt", lat: e.latlng.lat, lon: e.latlng.lng }));
+    me = L.marker([0, 0], {
+      interactive: false, zIndexOffset: 1000,
+      icon: L.divIcon({ className: "me", iconSize: [26, 26], iconAnchor: [13, 13],
+        html: '<svg viewBox="0 0 26 26"><circle cx="13" cy="13" r="12" fill="#fff"/><path id="meArrow" d="M13 4l6 15-6-3.500-6 3.500z" fill="#0f9d6b"/></svg>' }),
+    });
+    $("locBtn").classList.add("on");
+    drawSegments();
+    if (route) drawRoute();
+  }
+
+  function drawSegments() {
+    if (!map) return;
+    if (segLayer) segLayer.remove();
+    segLayer = L.layerGroup().addTo(map);
+    for (const s of kp.segs()) {
+      L.polyline(s.lat.map((la, i) => [la, s.lon[i]]), { color: "#8b5cf6", weight: 6, opacity: 0.75 }).addTo(segLayer);
+      L.circleMarker([s.lat[0], s.lon[0]], { radius: 7, color: "#fff", weight: 2, fillColor: "#8b5cf6", fillOpacity: 1 })
+        .bindTooltip("KOM: " + s.name).addTo(segLayer);
+    }
+  }
+
+  function drawRoute() {
+    if (!map) return;
+    if (routeLine) routeLine.remove();
+    if (destMarker) destMarker.remove();
+    routeLine = destMarker = null;
+    if (!route) return;
+    routeLine = L.polyline(route.lat.map((la, i) => [la, route.lon[i]]), { color: "#2563eb", weight: 7, opacity: 0.85 }).addTo(map);
+    const n = route.lat.length - 1;
+    destMarker = L.circleMarker([route.lat[n], route.lon[n]], { radius: 9, color: "#fff", weight: 3, fillColor: "#e5484d", fillOpacity: 1 }).addTo(map);
+  }
+
+  // ---------- Route aufbauen ----------
+  const ARROW = { left: -90, right: 90, "slight left": -45, "slight right": 45, "sharp left": -135, "sharp right": 135, straight: 0, uturn: 180 };
+  const TURN = { left: "Links abbiegen", right: "Rechts abbiegen", "slight left": "Leicht links", "slight right": "Leicht rechts",
+    "sharp left": "Scharf links", "sharp right": "Scharf rechts", straight: "Geradeaus", uturn: "Wenden" };
+  const arrow = (deg) => `<svg viewBox="0 0 24 24" style="transform:rotate(${deg}deg)"><path d="M12 21V4M5 11l7-7 7 7"/></svg>`;
+  const ICON_RB = '<svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="5"/><path d="M12 8V2M9 5l3-3 3 3"/></svg>';
+  const ICON_FLAG = '<svg viewBox="0 0 24 24"><path d="M6 22V3M6 4h11l-2.500 4 2.500 4H6"/></svg>';
+
+  function makeRoute(coords, kind, dest) {
+    const lat = [], lon = [], d = [];
+    for (const c of coords) {
+      if (lat.length && KP.haversine(lat[lat.length - 1], lon[lon.length - 1], c[1], c[0]) < 0.5) continue;
+      d.push(lat.length ? d[d.length - 1] + KP.haversine(lat[lat.length - 1], lon[lon.length - 1], c[1], c[0]) : 0);
+      lat.push(c[1]); lon.push(c[0]);
+    }
+    const cosLat = Math.cos(lat[0] * RAD);
+    return { lat, lon, d, cosLat, total: d[d.length - 1], kind, dest, steps: [],
+      x: lon.map((v) => (v - lon[0]) * RAD * 6371000 * cosLat), y: lat.map((v) => (v - lat[0]) * RAD * 6371000) };
+  }
+
+  function osrmSteps(r, steps) {
+    let cum = 0;
+    for (const s of steps) {
+      const m = s.maneuver, mod = m.modifier || "straight", at = cum;
+      cum += s.distance;
+      let text = null, icon = arrow(ARROW[mod] || 0);
+      if (m.type === "arrive") { text = "Ziel erreicht"; icon = ICON_FLAG; }
+      else if (m.type === "roundabout" || m.type === "rotary") { text = `Im Kreisverkehr ${m.exit || 1}. Ausfahrt`; icon = ICON_RB; }
+      else if (m.type === "fork") { if (mod.includes("left")) text = "Links halten"; else if (mod.includes("right")) text = "Rechts halten"; }
+      else if (["turn", "end of road", "roundabout turn", "merge", "on ramp", "off ramp", "continue"].includes(m.type)) {
+        if (mod !== "straight") text = TURN[mod];
+      }
+      if (!text) continue;
+      const say = text;
+      if (s.name && m.type !== "arrive") text += " · " + s.name;
+      r.steps.push({ d: at, text, say, icon });
+    }
+  }
+
+  // Abbiegehinweise aus dem Verlauf einer GPX-Route ableiten
+  function geoSteps(r) {
+    const at = (dist) => [KP.interp(r.d, r.x, dist), KP.interp(r.d, r.y, dist)];
+    let last = -100;
+    for (let dist = 30; dist < r.total - 30; dist += 10) {
+      if (dist - last < 50) continue;
+      const a = at(dist - 25), b = at(dist), c = at(dist + 25);
+      let turn = (Math.atan2(c[0] - b[0], c[1] - b[1]) - Math.atan2(b[0] - a[0], b[1] - a[1])) / RAD;
+      turn = ((turn + 540) % 360) - 180;
+      if (Math.abs(turn) < 45) continue;
+      const side = turn < 0 ? "left" : "right", mod = Math.abs(turn) > 115 ? "sharp " + side : side;
+      r.steps.push({ d: dist, text: TURN[mod], say: TURN[mod], icon: arrow(ARROW[mod]) });
+      last = dist;
+    }
+    r.steps.push({ d: r.total, text: "Ziel erreicht", say: "Ziel erreicht", icon: ICON_FLAG });
+  }
+
+  function setRoute(r) {
+    route = r; prog = 0; offCount = 0; spoken = {}; arrivedAt = 0;
+    drawRoute();
+    const nav = !!route;
+    $("searchBox").style.display = nav ? "none" : "flex";
+    $("turn").style.display = nav ? "flex" : "none";
+    $("routeBar").style.display = nav ? "flex" : "none";
+    $("results").style.display = "none";
+    if (nav) { follow = true; $("locBtn").classList.add("on"); update(kp.now(), true); }
+  }
+
+  async function navigateTo(dest, quiet) {
+    const f = kp.fix();
+    if (!f) { info("Noch kein GPS-Signal – bitte kurz warten und erneut versuchen."); return; }
+    if (busy) return;
+    busy = true;
+    if (!quiet) info("Route wird berechnet …");
+    try {
+      const u = `https://routing.openstreetmap.de/routed-bike/route/v1/driving/${f.lon.toFixed(6)},${f.lat.toFixed(6)};` +
+        `${dest.lon.toFixed(6)},${dest.lat.toFixed(6)}?overview=full&geometries=geojson&steps=true`;
+      const j = await (await fetch(u)).json();
+      if (j.code !== "Ok" || !j.routes.length) throw new Error("keine Route");
+      const r = makeRoute(j.routes[0].geometry.coordinates, "ziel", dest);
+      osrmSteps(r, j.routes[0].legs[0].steps);
+      setRoute(r);
+      $("q").value = ""; $("qClear").style.display = "none";
+      if (!quiet && map) {
+        // kurz die ganze Route zeigen, dann zurück zur Fahrtansicht
+        follow = false;
+        map.fitBounds(routeLine.getBounds(), { padding: [50, 50] });
+        setTimeout(() => { follow = true; const p = kp.fix(); if (p && map) map.setView([p.lat, p.lon], 16); }, 3500);
+      }
+    } catch (e) { if (!quiet) info("Keine Route gefunden. Internetverbindung prüfen."); }
+    busy = false;
+  }
+
+  function loadGpx(text) {
+    const pts = [...text.matchAll(/<(?:trkpt|rtept)\b[^>]*?lat="([-\d.]+)"[^>]*?lon="([-\d.]+)"|<(?:trkpt|rtept)\b[^>]*?lon="([-\d.]+)"[^>]*?lat="([-\d.]+)"/g)]
+      .map((m) => (m[1] ? [+m[2], +m[1]] : [+m[3], +m[4]]));
+    if (pts.length < 2) { info("In der Datei wurde keine Route gefunden."); return; }
+    const r = makeRoute(pts, "gpx", null);
+    geoSteps(r);
+    setRoute(r);
+    if (map) map.fitBounds(routeLine.getBounds(), { padding: [50, 50] });
+  }
+
+  // ---------- Zielsuche ----------
+  function info(t) {
+    const box = $("results");
+    box.innerHTML = "";
+    const d = document.createElement("div"); d.className = "info"; d.textContent = t;
+    box.append(d); box.style.display = "block";
+  }
+  async function geocode(q) {
+    const f = kp.fix(), c = map ? map.getCenter() : null;
+    const la = f ? f.lat : c ? c.lat : 52.4, lo = f ? f.lon : c ? c.lng : 13.06;
+    try {
+      const j = await (await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lat=${la.toFixed(3)}&lon=${lo.toFixed(3)}&limit=6&lang=de`)).json();
+      return j.features.map((x) => {
+        const p = x.properties, street = [p.street, p.housenumber].filter(Boolean).join(" ");
+        return { name: p.name || street || p.city || "Ort", sub: [p.name ? street : "", p.postcode, p.city || p.county, p.country].filter(Boolean).join(", "),
+          lat: x.geometry.coordinates[1], lon: x.geometry.coordinates[0] };
+      });
+    } catch (e) {
+      const j = await (await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=de&q=${encodeURIComponent(q)}` +
+        `&viewbox=${lo - 1},${la + 0.6},${lo + 1},${la - 0.6}`)).json();
+      return j.map((x) => ({ name: x.name || x.display_name.split(",")[0], sub: x.display_name.split(",").slice(1, 4).join(",").trim(), lat: +x.lat, lon: +x.lon }));
+    }
+  }
+  let searchSeq = 0, searchTimer = null;
+  async function search() {
+    const q = $("q").value.trim(), seq = ++searchSeq;
+    $("qClear").style.display = q ? "block" : "none";
+    if (q.length < 3) { $("results").style.display = "none"; return; }
+    let res;
+    try { res = await geocode(q); } catch (e) { if (seq === searchSeq) info("Suche nicht möglich. Internetverbindung prüfen."); return; }
+    if (seq !== searchSeq) return;
+    if (!res.length) { info("Nichts gefunden."); return; }
+    const box = $("results"), f = kp.fix();
+    box.innerHTML = "";
+    for (const r of res) {
+      const b = document.createElement("button"), s = document.createElement("small");
+      b.textContent = r.name;
+      const km = f ? (KP.haversine(f.lat, f.lon, r.lat, r.lon) / 1000).toFixed(1).replace(".", ",") + " km · " : "";
+      s.textContent = km + r.sub;
+      b.append(s);
+      b.onclick = () => { $("q").blur(); navigateTo(r); };
+      box.append(b);
+    }
+    box.style.display = "block";
+  }
+
+  // ---------- Laufende Navigation (1x pro Sekunde) ----------
+  const fmtDist = (m) => (m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1).replace(".", ",") + " km" : Math.max(10, Math.round(m / 10) * 10) + " m");
+  function speak(t) {
+    if (!voice || !window.speechSynthesis) return;
+    try { const u = new SpeechSynthesisUtterance(t); u.lang = "de-DE"; u.rate = 1.05; speechSynthesis.speak(u); } catch (e) {}
+  }
+
+  function update(now, fresh) {
+    const f = kp.fix(), v = kp.speed(), p = kp.power();
+    const h = kp.hr();
+    $("liveSpd").textContent = (v * 3.6).toFixed(1);
+    $("livePow").textContent = p != null ? Math.round(p) : "–";
+    $("liveHr").textContent = h != null ? Math.round(h) : "–";
+    if (!fresh || !f) return;
+    if (lastPos && v > 1.5 && KP.haversine(lastPos.lat, lastPos.lon, f.lat, f.lon) > 3) heading = KP.bearing(lastPos.lat, lastPos.lon, f.lat, f.lon);
+    lastPos = { lat: f.lat, lon: f.lon };
+    if (map) {
+      if (!map.hasLayer(me)) me.addTo(map);
+      me.setLatLng([f.lat, f.lon]);
+      const el = me.getElement();
+      if (el) el.firstChild.style.transform = `rotate(${heading}deg)`;
+      if (firstFix) { firstFix = false; map.setView([f.lat, f.lon], 16); }
+      else if (follow) map.panTo([f.lat, f.lon], { animate: true, duration: 0.8 });
+    }
+    if (!route) return;
+
+    let pr = KP.project(route, f.lat, f.lon, prog, 50, 300);
+    if (pr.off > 60) pr = KP.project(route, f.lat, f.lon, 0, 0, Infinity);
+    prog = pr.prog; off = pr.off;
+    const rest = Math.max(0, route.total - prog);
+
+    // Route verlassen?
+    offCount = off > 50 ? offCount + 1 : 0;
+    if (offCount >= 8 && route.kind === "ziel" && Date.now() - lastReroute > 20000) {
+      lastReroute = Date.now(); offCount = 0;
+      $("turnDist").textContent = "Neue Route"; $("turnText").textContent = "wird berechnet …";
+      navigateTo(route.dest, true);
+      return;
+    }
+
+    // Nächster Hinweis
+    let i = route.steps.findIndex((s) => s.d > prog - 15);
+    if (i < 0) i = route.steps.length - 1;
+    const st = route.steps[i], dist = st.d - prog;
+    if (rest < 25) {
+      $("turnIcon").innerHTML = ICON_FLAG; $("turnDist").textContent = "Angekommen"; $("turnText").textContent = route.dest ? route.dest.name : "Ziel erreicht";
+      if (!arrivedAt) { arrivedAt = Date.now(); speak("Ziel erreicht"); }
+      else if (Date.now() - arrivedAt > 12000) setRoute(null);
+    } else if (offCount >= 4) {
+      $("turnIcon").innerHTML = arrow(0); $("turnDist").textContent = fmtDist(off); $("turnText").textContent = "neben der Route";
+    } else {
+      $("turnIcon").innerHTML = st.icon;
+      $("turnDist").textContent = dist < 25 ? "Jetzt" : fmtDist(dist);
+      $("turnText").textContent = st.text;
+      if (dist < 300 && dist > 120 && !spoken[i + "a"]) { spoken[i + "a"] = 1; speak(`In ${Math.round(dist / 50) * 50} Metern ${st.say}`); }
+      if (dist < 45 && !spoken[i + "b"]) { spoken[i + "b"] = 1; speak(st.say); }
+    }
+    const vEta = v > 3 ? 0.5 * v + 0.5 * 6.1 : 6.1, secs = rest / vEta, eta = new Date(Date.now() + secs * 1000);
+    $("routeKm").textContent = fmtDist(rest);
+    $("routeEta").textContent = `${Math.max(1, Math.round(secs / 60))} min · an ${String(eta.getHours()).padStart(2, "0")}:${String(eta.getMinutes()).padStart(2, "0")}`;
+  }
+
+  // ---------- Regenradar ----------
+  async function loadRadar() {
+    try {
+      const j = await (await fetch("https://api.rainviewer.com/public/weather-maps.json")).json();
+      const fr = j.radar.past[j.radar.past.length - 1], t = new Date(fr.time * 1000);
+      if (radarLayer) radarLayer.remove();
+      radarLayer = L.tileLayer(`${j.host}${fr.path}/256/{z}/{x}/{y}/4/1_1.png`, { opacity: 0.65, maxNativeZoom: 7, maxZoom: 19, zIndex: 5 }).addTo(map);
+      $("radarLbl").textContent = `Regenradar ${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")} Uhr`;
+    } catch (e) { $("radarLbl").textContent = "Regenradar nicht erreichbar"; }
+    $("radarLbl").style.display = "block";
+  }
+  function toggleRadar() {
+    const on = !$("radarBtn").classList.contains("on");
+    $("radarBtn").classList.toggle("on", on);
+    clearInterval(radarTimer);
+    if (on) { loadRadar(); radarTimer = setInterval(loadRadar, 5 * 60000); }
+    else { if (radarLayer) radarLayer.remove(); radarLayer = null; $("radarLbl").style.display = "none"; }
+  }
+
+  // ---------- Bedienung ----------
+  $("q").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(search, 350); });
+  $("q").addEventListener("keydown", (e) => { if (e.key === "Enter") { clearTimeout(searchTimer); search(); } });
+  $("qClear").onclick = () => { $("q").value = ""; $("qClear").style.display = "none"; $("results").style.display = "none"; };
+  $("routeStop").onclick = () => setRoute(null);
+  $("locBtn").onclick = () => { follow = true; $("locBtn").classList.add("on"); const f = kp.fix(); if (f && map) map.setView([f.lat, f.lon], Math.max(map.getZoom(), 15)); };
+  $("radarBtn").onclick = toggleRadar;
+  $("gpxBtn").onclick = () => $("gpxFile").click();
+  $("gpxFile").onchange = (e) => { const file = e.target.files[0]; if (file) file.text().then(loadGpx); e.target.value = ""; };
+  $("voice").checked = voice;
+  $("voice").onchange = () => { voice = $("voice").checked; kp.store.set("kp_voice", voice); if (voice) speak("Ansagen eingeschaltet"); };
+  document.addEventListener("kp:view", (e) => {
+    $("app").className = "v-" + e.detail;
+    if (e.detail !== "map-view") return;
+    initMap();
+    if (map) { setTimeout(() => map.invalidateSize(), 50); drawSegments(); }
+  });
+  kp.hooks.push(update);
+  window.__nav = { navigateTo, loadGpx, route: () => route, state: () => ({ prog, off, offCount }) };
+})();

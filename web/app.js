@@ -1,0 +1,509 @@
+// KOM Pacer – Oberfläche, GPS, Wetter, Strava-Import
+(function () {
+  const KP = window.KP, $ = (id) => document.getElementById(id);
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+  };
+
+  // ---------- Einstellungen ----------
+  const DEF = { ftp: 250, weight: 75, bike: 10.5, cda: 0.37, crr: 0.005, margin: 1, wf: 0.7, mws: "", mwd: "" };
+  let cfg = Object.assign({}, DEF, store.get("kp_cfg", {}));
+  let rawSegs = store.get("kp_segs", []);       // [{id,name,kom,dist,pts}]
+  let segs = [];
+  const rider = () => ({ mass: +cfg.weight + +cfg.bike, cda: +cfg.cda, crr: +cfg.crr, eta: 0.975, windFactor: +cfg.wf });
+
+  // ---------- Wetter ----------
+  let wx = store.get("kp_wx", null);           // {ws, wd, tc, pr, t, lat, lon}
+  function env() {
+    const fresh = wx && Date.now() - wx.t < 90 * 60000;
+    const e = { tc: fresh ? wx.tc : 12, pr: fresh ? wx.pr : 1013, ws: fresh ? wx.ws : 0, wd: fresh ? wx.wd : 0, auto: !!fresh };
+    if (cfg.mws !== "" && !isNaN(+cfg.mws)) { e.ws = +cfg.mws; e.wd = +cfg.mwd || 0; e.manual = true; }
+    return e;
+  }
+  let wxBusy = false, wxTry = 0;
+  async function fetchWeather(lat, lon) {
+    if (wxBusy || Date.now() - wxTry < 60000) return;   // höchstens ein Versuch pro Minute
+    wxBusy = true; wxTry = Date.now();
+    try {
+      const u = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(3)}&longitude=${lon.toFixed(3)}` +
+        "&current=temperature_2m,surface_pressure,wind_speed_10m,wind_direction_10m&wind_speed_unit=ms";
+      const c = (await (await fetch(u)).json()).current;
+      wx = { ws: c.wind_speed_10m, wd: c.wind_direction_10m, tc: c.temperature_2m, pr: c.surface_pressure, t: Date.now(), lat, lon };
+      store.set("kp_wx", wx);
+      replan();
+    } catch (e) { /* kein Netz: letzter Stand bzw. windstill */ }
+    wxBusy = false;
+  }
+
+  // ---------- Segmente ----------
+  function rebuild() {
+    segs = rawSegs.map((r) => KP.buildSegment(r));
+    replan();
+    renderList();
+  }
+  function replan() {
+    const e = env(), r = rider();
+    for (const s of segs) KP.optimisePacing(s.secs, s.kom - +cfg.margin, r, e);
+  }
+  const fmt = (s) => { s = Math.round(s); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+  function renderList() {
+    const ul = $("seglist");
+    ul.innerHTML = "";
+    if (!segs.length) { ul.innerHTML = '<li><div class="n"><small>Noch kein Segment geladen.</small></div></li>'; return; }
+    const e = env(), r = rider();
+    segs.forEach((s, i) => {
+      const st = KP.steadyStats(KP.solveSteady(s.kom - +cfg.margin, s.secs, r, e), s.secs, r, e);
+      const li = document.createElement("li");
+      const n = document.createElement("div"); n.className = "n";
+      const b = document.createElement("b"); b.textContent = s.name;
+      const sm = document.createElement("small");
+      sm.textContent = `${(s.total / 1000).toFixed(2)} km · KOM ${fmt(s.kom)} · ca. ${Math.round(st.avg)} W nötig`;
+      n.append(b, sm);
+      const del = document.createElement("button"); del.textContent = "Löschen";
+      del.onclick = () => { rawSegs.splice(i, 1); store.set("kp_segs", rawSegs); rebuild(); };
+      li.append(n, del); ul.append(li);
+    });
+  }
+
+  const komSecs = (s) => String(s).replace("s", "").trim().split(":").reduce((a, p) => a * 60 + +p, 0);
+  async function api(path, token) {
+    const res = await fetch("https://www.strava.com/api/v3" + path, { headers: { Authorization: "Bearer " + token } });
+    if (res.status === 401) throw new Error("Strava lehnt den Token ab (abgelaufen?)");
+    if (res.status === 429) throw new Error("Strava-Limit erreicht, später erneut versuchen");
+    if (!res.ok) throw new Error("Strava-Fehler " + res.status);
+    return res.json();
+  }
+  async function loadSegments(ids, token) {
+    let n = 0;
+    for (const id of ids) {
+      $("msg").textContent = `Lade Segment ${id} …`;
+      const d = await api(`/segments/${id}`, token);
+      const st = await api(`/segments/${id}/streams?keys=latlng,distance,altitude&key_by_type=true`, token);
+      const pts = st.latlng.data.map((p, i) => [p[0], p[1], st.altitude.data[i]]);
+      const raw = { id: String(id), name: d.name, kom: komSecs(d.xoms.kom), dist: d.distance, pts };
+      rawSegs = rawSegs.filter((s) => s.id !== raw.id).concat(raw);
+      n++;
+    }
+    store.set("kp_segs", rawSegs);
+    rebuild();
+    return n;
+  }
+  async function onLoad(starred) {
+    const msg = $("msg");
+    msg.className = "";
+    let token = $("token").value.trim();
+    try { if (window.__strava && window.__strava.connected()) token = await window.__strava.token(); }
+    catch (e) { msg.className = "bad"; msg.textContent = e.message; return; }
+    if (!token) { msg.className = "bad"; msg.textContent = "Bitte zuerst oben im Menü Strava verbinden."; return; }
+    try {
+      let ids = $("segIds").value.split(/[\s,;]+/).map((s) => (s.match(/(\d{4,})\/?$/) || [])[1]).filter(Boolean);
+      if (starred) {
+        msg.textContent = "Lade Stern-Segmente …";
+        ids = (await api("/segments/starred?per_page=100", token)).filter((s) => s.activity_type === "Ride").map((s) => s.id);
+        if (!ids.length) { msg.className = "warn"; msg.textContent = "In Strava ist kein Rad-Segment mit Stern markiert."; return; }
+      } else if (!ids.length) { msg.className = "bad"; msg.textContent = "Bitte einen Segment-Link oder eine ID eintragen."; return; }
+      const n = await loadSegments(ids, token);
+      msg.className = "ok"; msg.textContent = `${n} Segment(e) geladen und gespeichert.`;
+      $("segIds").value = "";
+    } catch (e) { msg.className = "bad"; msg.textContent = e.message || "Laden fehlgeschlagen (Internet?)."; }
+  }
+
+  // ---------- Fahrt-Zustand ----------
+  // state: 0 Anfahrt, 1 im Segment, 2 Ziel
+  const S = { state: 0, seg: null, prevAlong: null, t0: 0, prog: 0, plan: null, endAt: 0, result: 0, toStart: null };
+  let fix = null;                      // letzte Position {lat, lon, v, t, acc}
+  let vS = 0, vPrev = null, accS = 0;  // geglättete Geschwindigkeit / Beschleunigung
+  let blePower = null, bleAt = 0;
+  let nowFn = () => Date.now();
+
+  function onFix(lat, lon, speed, accuracy, t, alt) {
+    let v = speed;
+    if ((v == null || isNaN(v) || v < 0) && fix) {
+      const dt = (t - fix.t) / 1000;
+      v = dt > 0.2 ? KP.haversine(fix.lat, fix.lon, lat, lon) / dt : fix.v;
+    }
+    fix = { lat, lon, v: v || 0, t, acc: accuracy, alt: alt == null ? null : alt };
+    if (!wx || t - wx.t > 5 * 60000 || KP.haversine(wx.lat, wx.lon, lat, lon) > 5000) fetchWeather(lat, lon);
+  }
+
+  function planTimeAt(dist) {
+    const p = S.plan;
+    return KP.interp(p.d, p.t, dist);
+  }
+
+  function tick() {
+    const now = nowFn(), fresh = fix && now - fix.t <= 6000;
+    if (fresh) {
+      // Geschwindigkeit glätten
+      vS = vPrev == null ? fix.v : 0.6 * vS + 0.4 * fix.v;
+      const acc = vPrev == null ? 0 : vS - vPrev;
+      accS = 0.7 * accS + 0.3 * acc;
+      vPrev = vS;
+    } else { vS = 0; vPrev = null; }
+    recStep(now, fresh);
+    komTick();
+    renderDash(now, fresh);
+    autoView();
+    for (const h of hooks) { try { h(now, fresh); } catch (e) {} }
+  }
+
+  function komTick() {
+    const now = nowFn(), r = rider(), e = env();
+    const out = { target: null, sub: "", ist: null, delta: null, rest: null, status: "", name: "KOM Pacer", ratio: null };
+    if (!segs.length) { out.status = "Kein Segment geladen – Menü öffnen"; return render(out, e); }
+    if (!fix || now - fix.t > 6000) {
+      out.status = fix ? "GPS-Signal verloren …" : "Warte auf GPS …";
+      if (!fix) { S.seg = S.seg || segs[0]; out.name = S.seg.name; return render(out, e); }
+    }
+    if (!(now - fix.t <= 6000)) return render(out, e);
+
+    if (S.state === 2 && now - S.endAt > 25000) { S.state = 0; S.prevAlong = null; }
+
+    if (S.state === 0) {
+      let best = null, bd = Infinity;
+      for (const s of segs) { const d = KP.haversine(fix.lat, fix.lon, s.lat[0], s.lon[0]); if (d < bd) { bd = d; best = s; } }
+      if (best !== S.seg) { S.seg = best; S.prevAlong = null; }
+      const seg = S.seg, rel = KP.lineRel(seg, fix.lat, fix.lon, false);
+      S.toStart = bd;
+      if (S.prevAlong != null && S.prevAlong < 0 && rel.along >= 0 && rel.along < 60 && rel.cross < 35 && fix.v > 1.5) {
+        // Startlinie überfahren
+        S.state = 1;
+        S.t0 = fix.t - (rel.along / fix.v) * 1000;   // Zeitpunkt der Positionsmessung, nicht der Anzeige
+        S.prog = rel.along;
+        const goal = seg.kom - +cfg.margin, tr = [];
+        const p0 = KP.requiredPower(goal, seg, 0, Math.max(vS, 2), r, e);
+        KP.simulate(p0, seg, 0, Math.max(vS, 2), r, e, tr);
+        S.plan = { d: tr.map((x) => x[0]), t: tr.map((x) => x[1]) };
+      } else {
+        S.prevAlong = bd < 250 ? rel.along : null;
+        // Vorschau: Leistung ab Startlinie bei aktueller Geschwindigkeit
+        const v0 = Math.max(vS, seg.total / seg.kom * 0.8);
+        const p = KP.requiredPower(seg.kom - +cfg.margin, seg, 0, v0, r, e);
+        out.target = p * seg.secs[0].f;
+        out.sub = "Start-Leistung für " + seg.name;
+        out.status = bd >= 1000 ? `Start in ${(bd / 1000).toFixed(1)} km` : `Start in ${Math.round(bd)} m`;
+      }
+      out.name = seg.name;
+    }
+
+    if (S.state === 1) {
+      const seg = S.seg, goal = seg.kom - +cfg.margin;
+      const el = (now - S.t0) / 1000;
+      const pr = KP.project(seg, fix.lat, fix.lon, S.prog);
+      // auf dem Kurs: GPS-Projektion; sonst mit Geschwindigkeit weiterrechnen
+      if (pr.off < 40 && pr.prog >= S.prog - 5) S.prog = Math.max(S.prog, pr.prog);
+      else S.prog += vS;
+      S.prog = Math.min(S.prog, seg.total);
+      const sec = KP.sectionAt(seg, S.prog);
+      const P = KP.requiredPower(goal - el, seg, S.prog, Math.max(vS, 1), r, e);
+      out.target = Math.min(1999, P * sec.f);
+      out.sub = `${(sec.g * 100).toFixed(1)} % Steigung · ${(vS * 3.6).toFixed(1)} km/h`;
+      out.delta = el - planTimeAt(S.prog);
+      out.rest = seg.total - S.prog;
+      out.name = seg.name;
+      out.ist = blePower != null && now - bleAt < 5000 ? blePower : KP.estimatePower(vS, accS, sec, r, e);
+      out.ratio = out.target > 1 ? out.ist / out.target : null;
+      const hw = KP.headwind(e.ws, e.wd, sec.b, r.windFactor);
+      out.hw = hw;
+      // Ziel
+      const end = KP.lineRel(seg, fix.lat, fix.lon, true);
+      let fin = false, tEnd = el;
+      if (S.prog > seg.total - 60 && end.along >= 0 && end.cross < 35) { fin = true; tEnd = (fix.t - S.t0) / 1000 - (fix.v > 1 ? end.along / fix.v : 0); }
+      if (!fin && S.prog >= seg.total && end.dist > 60) fin = true;
+      if (fin) { S.state = 2; S.endAt = now; S.result = tEnd; }
+      else if (el > 2 * seg.kom + 60) { S.state = 0; S.prevAlong = null; }
+    }
+
+    if (out.ist == null && blePower != null && now - bleAt < 5000) {
+      out.ist = blePower;
+      if (out.target > 1) out.ratio = out.ist / out.target;
+    }
+
+    if (S.state === 2) {
+      const df = S.result - S.seg.kom;
+      out.name = S.seg.name;
+      out.target = null;
+      out.big = fmt(S.result);
+      out.sub = `KOM ${fmt(S.seg.kom)} · ${df >= 0 ? "+" : "−"}${Math.abs(df).toFixed(1)} s`;
+      out.status = df < 0 ? "KOM-Zeit unterboten!" : "Nicht gereicht";
+      out.statusCls = df < 0 ? "ok" : "bad";
+    }
+    render(out, e);
+  }
+
+  function render(o, e) {
+    $("segname").textContent = o.name;
+    $("target").textContent = o.big || (o.target == null ? "–" : Math.round(o.target));
+    $("sub").textContent = o.sub || "";
+    $("ist").textContent = o.ist == null ? "–" : Math.round(o.ist);
+    $("istLbl").textContent = blePower != null && nowFn() - bleAt < 5000 ? "Ist (Powermeter)" : "Ist (geschätzt)";
+    const d = $("delta");
+    d.textContent = o.delta == null ? "–" : (o.delta >= 0 ? "+" : "−") + Math.abs(o.delta).toFixed(0) + " s";
+    d.className = "v " + (o.delta == null ? "" : o.delta > 0.5 ? "bad" : "ok");
+    $("rest").textContent = o.rest == null ? "–" : o.rest >= 1000 ? (o.rest / 1000).toFixed(2) + " km" : Math.round(o.rest) + " m";
+    const pos = o.ratio == null ? 0.5 : Math.max(0, Math.min(1, (o.ratio - 0.8) / 0.4));
+    $("needle").style.left = pos * 100 + "%";
+    $("needle").style.opacity = o.ratio == null ? 0.25 : 1;
+    const dirs = ["N", "NO", "O", "SO", "S", "SW", "W", "NW"];
+    let w = e.manual || e.auto
+      ? `Wind ${e.ws.toFixed(1)} m/s aus ${dirs[Math.round(e.wd / 45) % 8]}${e.manual ? " (manuell)" : ""} · ${Math.round(e.tc)} °C`
+      : "Wind: keine Daten – gerechnet wird windstill";
+    if (o.hw != null && Math.abs(o.hw) >= 0.3) w += o.hw > 0 ? ` · Gegenwind ${o.hw.toFixed(1)}` : ` · Rückenwind ${(-o.hw).toFixed(1)}`;
+    $("wind").textContent = w;
+    const st = $("status");
+    st.textContent = o.status || "";
+    st.className = o.statusCls || "";
+  }
+
+  // ---------- GPS, Wachbleiben, Bluetooth ----------
+  let watchId = null, lock = null;
+  function startGps() {
+    if (watchId != null || !navigator.geolocation) return;
+    watchId = navigator.geolocation.watchPosition(
+      (p) => onFix(p.coords.latitude, p.coords.longitude, p.coords.speed, p.coords.accuracy, Date.now(), p.coords.altitude),
+      (err) => { $("status").textContent = err.code === 1 ? "Standort-Zugriff erlauben (Einstellungen → Safari)" : "Kein GPS-Signal"; },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+  }
+  async function keepAwake() {
+    try { if (navigator.wakeLock && !lock) { lock = await navigator.wakeLock.request("screen"); lock.addEventListener("release", () => (lock = null)); } } catch (e) {}
+  }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") keepAwake(); });
+
+  // Sensoren über Bluetooth LE: Powermeter (Leistung + Trittfrequenz) und Pulsgurt.
+  // 3-Sekunden-Mittel für die Leistung, automatische Neuverbindung.
+  let bleBuf = [], cad = null, cadAt = 0, lastCrank = null, hr = null, hrAt = 0;
+  function onPower(ev) {
+    const dv = ev.target.value, now = Date.now(), flags = dv.getUint16(0, true);
+    bleBuf.push([now, dv.getInt16(2, true)]);
+    bleBuf = bleBuf.filter((x) => now - x[0] <= 3000);
+    blePower = bleBuf.reduce((a, x) => a + x[1], 0) / bleBuf.length;
+    bleAt = nowFn();
+    // Kurbelumdrehungen (falls gesendet) -> Trittfrequenz
+    let o = 4;
+    if (flags & 0x01) o += 1;
+    if (flags & 0x04) o += 2;
+    if (flags & 0x10) o += 6;
+    if (flags & 0x20 && dv.byteLength >= o + 4) {
+      const revs = dv.getUint16(o, true), tm = dv.getUint16(o + 2, true);
+      if (lastCrank && tm !== lastCrank.tm) {
+        const dr = (revs - lastCrank.revs + 65536) % 65536, dtm = ((tm - lastCrank.tm + 65536) % 65536) / 1024;
+        if (dtm > 0 && dr < 20) { cad = (dr / dtm) * 60; cadAt = now; }
+      }
+      if (!lastCrank || tm !== lastCrank.tm) lastCrank = { revs, tm };
+    }
+  }
+  function onHr(ev) {
+    const dv = ev.target.value;
+    hr = dv.getUint8(0) & 1 ? dv.getUint16(1, true) : dv.getUint8(1);
+    hrAt = Date.now();
+  }
+  async function bleConnect(service, characteristic, handler, hintId, label) {
+    const hint = $(hintId);
+    try {
+      const dev = await navigator.bluetooth.requestDevice({ filters: [{ services: [service] }] });
+      const attach = async () => {
+        const ch = await (await (await dev.gatt.connect()).getPrimaryService(service)).getCharacteristic(characteristic);
+        await ch.startNotifications();
+        ch.addEventListener("characteristicvaluechanged", handler);
+        hint.textContent = "Verbunden: " + (dev.name || label);
+      };
+      dev.addEventListener("gattserverdisconnected", async () => {
+        hint.textContent = label + " getrennt – verbinde neu …";
+        for (let i = 0; i < 40; i++) {
+          try { await attach(); return; } catch (e) { await new Promise((r) => setTimeout(r, 3000)); }
+        }
+        hint.textContent = label + " getrennt.";
+      });
+      await attach();
+    } catch (e) { hint.textContent = "Verbindung nicht möglich: " + (e.message || e); }
+  }
+  const connectBle = () => bleConnect("cycling_power", "cycling_power_measurement", onPower, "bleHint", "Powermeter");
+  const connectHr = () => bleConnect("heart_rate", "heart_rate_measurement", onHr, "hrHint", "Pulsgurt");
+
+  // ---------- Aufzeichnung ----------
+  // Sample: [Unix-s, lat, lon, Höhe, Distanz m, m/s, Watt, Puls, Trittfrequenz]
+  let rec = store.get("kp_rec", null) || { on: false, start: 0, samples: [], dist: 0, mov: 0, elev: 0, pSum: 0, pN: 0 };
+  rec.on = false;
+  let recLast = null, altS = null, altRef = null, recTicks = 0;
+  const live = (val, at, now) => (val != null && now - at < 5000 ? val : null);
+  function recStep(now, fresh) {
+    if (!rec.on || !fresh) { recLast = null; return; }
+    const moving = vS > 0.8;
+    if (moving) {
+      rec.mov += 1;
+      if (recLast) rec.dist += Math.min(40, KP.haversine(recLast.lat, recLast.lon, fix.lat, fix.lon));
+      recLast = { lat: fix.lat, lon: fix.lon };
+      if (fix.alt != null) {
+        altS = altS == null ? fix.alt : 0.9 * altS + 0.1 * fix.alt;
+        if (altRef == null) altRef = altS;
+        if (altS - altRef > 2) { rec.elev += altS - altRef; altRef = altS; } else if (altRef - altS > 2) altRef = altS;
+      }
+      const rn = Date.now(), p = live(blePower, bleAt, nowFn());
+      if (p != null) { rec.pSum += p; rec.pN += 1; }
+      const c = live(cad, cadAt, rn), h = live(hr, hrAt, rn);
+      rec.samples.push([Math.round(now / 1000), +fix.lat.toFixed(6), +fix.lon.toFixed(6), fix.alt == null ? null : +fix.alt.toFixed(1),
+        +rec.dist.toFixed(1), +vS.toFixed(2), p == null ? null : Math.round(p), h, c == null ? null : Math.round(c)]);
+    }
+    if (++recTicks % 15 === 0) store.set("kp_rec", rec);
+  }
+  function recToggle() {
+    if (!rec.on && !rec.samples.length) rec.start = Date.now();
+    rec.on = !rec.on;
+    store.set("kp_rec", rec);
+    startGps(); keepAwake();
+    renderRecButtons();
+  }
+  function renderRecButtons() {
+    const b = $("recBtn"), has = rec.samples.length > 0;
+    b.textContent = rec.on ? "Pause" : has ? "Weiter" : "Start";
+    b.className = rec.on ? "stop" : "go";
+    $("saveBtn").style.display = !rec.on && has ? "" : "none";
+    $("recInfo").textContent = has
+      ? `Aufgezeichnet: ${(rec.dist / 1000).toFixed(2)} km, ${hms(rec.mov)} Fahrzeit, ${rec.samples.length} Messpunkte.`
+      : "Keine gespeicherte Fahrt.";
+  }
+  const hms = (s) => Math.floor(s / 3600) + ":" + String(Math.floor(s / 60) % 60).padStart(2, "0") + ":" + String(Math.floor(s) % 60).padStart(2, "0");
+  function tcx() {
+    const iso = (t) => new Date(t * 1000).toISOString().replace(/\.\d+Z$/, "Z"), s0 = rec.samples[0];
+    let x = '<?xml version="1.0" encoding="UTF-8"?>\n<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2" ' +
+      'xmlns:ns3="http://www.garmin.com/xmlschemas/ActivityExtension/v2">\n<Activities><Activity Sport="Biking"><Id>' + iso(s0[0]) + "</Id>\n" +
+      `<Lap StartTime="${iso(s0[0])}"><TotalTimeSeconds>${Math.round(rec.mov)}</TotalTimeSeconds><DistanceMeters>${rec.dist.toFixed(1)}</DistanceMeters>` +
+      "<Intensity>Active</Intensity><TriggerMethod>Manual</TriggerMethod><Track>\n";
+    for (const p of rec.samples) {
+      x += `<Trackpoint><Time>${iso(p[0])}</Time><Position><LatitudeDegrees>${p[1]}</LatitudeDegrees><LongitudeDegrees>${p[2]}</LongitudeDegrees></Position>` +
+        (p[3] == null ? "" : `<AltitudeMeters>${p[3]}</AltitudeMeters>`) + `<DistanceMeters>${p[4]}</DistanceMeters>` +
+        (p[7] == null ? "" : `<HeartRateBpm><Value>${p[7]}</Value></HeartRateBpm>`) + (p[8] == null ? "" : `<Cadence>${p[8]}</Cadence>`) +
+        `<Extensions><ns3:TPX><ns3:Speed>${p[5]}</ns3:Speed>` + (p[6] == null ? "" : `<ns3:Watts>${p[6]}</ns3:Watts>`) + "</ns3:TPX></Extensions></Trackpoint>\n";
+    }
+    return x + "</Track></Lap></Activity></Activities></TrainingCenterDatabase>\n";
+  }
+  async function exportRide() {
+    if (!rec.samples.length) { $("recInfo").textContent = "Keine Aufzeichnung vorhanden."; return; }
+    store.set("kp_rec", rec);
+    const name = "fahrt-" + new Date(rec.samples[0][0] * 1000).toISOString().slice(0, 16).replace(/[:T]/g, "-") + ".tcx";
+    const file = new File([tcx()], name, { type: "application/vnd.garmin.tcx+xml" });
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); return; }
+    } catch (e) { if (e && e.name === "AbortError") return; }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(file); a.download = name;
+    document.body.append(a); a.click(); a.remove();
+  }
+  function discardRide() {
+    rec = { on: false, start: 0, samples: [], dist: 0, mov: 0, elev: 0, pSum: 0, pN: 0 };
+    altS = altRef = recLast = null;
+    store.set("kp_rec", rec);
+    renderRecButtons();
+  }
+
+  // ---------- Fahrradcomputer-Anzeige ----------
+  function renderDash(now, fresh) {
+    const rn = Date.now(), d = new Date();
+    $("clock").textContent = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+    const p = live(blePower, bleAt, nowFn()), h = live(hr, hrAt, rn), c = live(cad, cadAt, rn);
+    $("sens").textContent = "Leistung " + (p != null ? "✓" : "–") + " · Puls " + (h != null ? "✓" : "–");
+    $("gpsq").textContent = fresh ? "GPS ±" + Math.round(fix.acc || 0) + " m" : "GPS –";
+    $("spd").textContent = (vS * 3.6).toFixed(1);
+    $("dPow").textContent = p == null ? "–" : Math.round(p);
+    $("dHr").textContent = h == null ? "–" : h;
+    $("dCad").textContent = c == null ? "–" : Math.round(c);
+    $("dDist").textContent = (rec.dist / 1000).toFixed(2);
+    $("dTime").textContent = hms(rec.mov);
+    $("dAvg").textContent = rec.mov > 5 ? ((rec.dist / rec.mov) * 3.6).toFixed(1) : "–";
+    $("dAvgP").textContent = rec.pN ? Math.round(rec.pSum / rec.pN) : "–";
+    $("dElev").textContent = Math.round(rec.elev);
+    let k = "";
+    if (segs.length && S.seg && fresh) {
+      if (S.state === 1) k = "Im Segment: " + S.seg.name;
+      else if (S.toStart != null) k = `KOM-Start in ${S.toStart >= 1000 ? (S.toStart / 1000).toFixed(1) + " km" : Math.round(S.toStart) + " m"} · ${S.seg.name}`;
+    } else if (!segs.length) k = "Kein KOM-Segment geladen (Menü)";
+    $("komStrip").textContent = k;
+  }
+
+  // Automatisch zum KOM-Bildschirm wechseln, wenn ein Segment beginnt – und danach zurück
+  let autoSw = false, curView = "dash";
+  const hooks = [];
+  function autoView() {
+    const near = S.state === 1 || (S.state === 0 && S.toStart != null && S.toStart < 200 && fix && nowFn() - fix.t < 6000 && vS > 2);
+    if (near && (curView === "dash" || curView === "map-view")) { autoSw = curView; show("ride"); }
+    else if (!near && S.state === 0 && autoSw && curView === "ride") { const back = autoSw; autoSw = false; show(back); }
+  }
+
+  // ---------- Probefahrt (Simulation) ----------
+  let simTimer = null;
+  function startSim() {
+    if (!segs.length) { $("msg").className = "bad"; $("msg").textContent = "Erst ein Segment laden."; return; }
+    const seg = segs[0], r = rider(), e = env();
+    const b0 = seg.secs[0].b * Math.PI / 180, m2lat = 1 / 111320, m2lon = 1 / (111320 * seg.cosLat);
+    let simT = Date.now(), pos = -120, v = seg.total / seg.kom, target = 250;
+    nowFn = () => simT;
+    S.state = 0; S.seg = null; S.prevAlong = null; fix = null; vPrev = null;
+    autoSw = "dash"; show("ride");
+    clearInterval(timer); clearInterval(simTimer);
+    simTimer = setInterval(() => {
+      // 1 simulierte Sekunde: Fahrer tritt die angezeigte Soll-Leistung
+      for (let i = 0; i < 10; i++) {
+        const sec = KP.sectionAt(seg, Math.max(0, pos));
+        const k = 0.5 * KP.airDensity(e.tc, e.pr) * r.cda, va = v + KP.headwind(e.ws, e.wd, sec.b, r.windFactor);
+        const F = (target * r.eta) / Math.max(v, 1.5) - r.mass * 9.81 * ((pos < 0 ? 0 : sec.s) + r.crr) - k * va * Math.abs(va);
+        v = Math.max(0.5, v + (F / r.mass) * 0.1); pos += v * 0.1;
+      }
+      simT += 1000;
+      let lat, lon;
+      if (pos < 0) { lat = seg.lat[0] + pos * Math.cos(b0) * m2lat; lon = seg.lon[0] + pos * Math.sin(b0) * m2lon; }
+      else if (pos <= seg.total) { lat = KP.interp(seg.d, seg.lat, pos); lon = KP.interp(seg.d, seg.lon, pos); }
+      else { const n = seg.lat.length - 1, be = seg.secs[seg.secs.length - 1].b * Math.PI / 180, o = pos - seg.total;
+        lat = seg.lat[n] + o * Math.cos(be) * m2lat; lon = seg.lon[n] + o * Math.sin(be) * m2lon; }
+      onFix(lat, lon, v, 5, simT);
+      tick();
+      const shown = +$("target").textContent;
+      if (!isNaN(shown) && shown > 0) target = shown;
+      if (S.state === 2) { clearInterval(simTimer); simTimer = null; window.__simDone = true; }
+    }, window.__simFast ? 5 : 250);
+  }
+
+  // ---------- Ansicht / Formular ----------
+  function show(id) {
+    curView = id;
+    for (const v of document.querySelectorAll(".view")) v.classList.toggle("on", v.id === id);
+    for (const b of document.querySelectorAll("#tabs button")) b.classList.toggle("on", b.dataset.v === id);
+    if (id === "setup") { fillForm(); renderList(); renderRecButtons(); }
+    document.dispatchEvent(new CustomEvent("kp:view", { detail: id }));
+  }
+  const FIELDS = ["ftp", "weight", "bike", "cda", "crr", "margin", "wf", "mws", "mwd"];
+  function fillForm() { FIELDS.forEach((f) => ($(f).value = cfg[f])); $("token").value = store.get("kp_token", ""); }
+  function readForm() {
+    FIELDS.forEach((f) => { const v = $(f).value.trim().replace(",", "."); cfg[f] = v === "" ? (f === "mws" || f === "mwd" ? "" : DEF[f]) : v; });
+    store.set("kp_cfg", cfg);
+    store.set("kp_token", $("token").value.trim());
+    replan(); renderList();
+  }
+  FIELDS.forEach((f) => $(f).addEventListener("change", readForm));
+  $("token").addEventListener("change", readForm);
+  for (const b of document.querySelectorAll("#tabs button")) b.onclick = () => {
+    if (curView === "setup") readForm();
+    autoSw = false;
+    show(b.dataset.v); startGps(); keepAwake();
+  };
+  $("recBtn").onclick = recToggle;
+  $("saveBtn").onclick = () => (window.__strava && window.__strava.connected() && window.__strava.auto() ? window.__strava.uploadRide() : exportRide());
+  $("export").onclick = exportRide;
+  $("discard").onclick = discardRide;
+  $("load").onclick = () => { readForm(); onLoad(false); };
+  $("loadStar").onclick = () => { readForm(); onLoad(true); };
+  $("sim").onclick = () => { readForm(); startSim(); };
+  if (navigator.bluetooth) { $("ble").onclick = connectBle; $("bleHr").onclick = connectHr;
+    $("bleHint").textContent = "Kurbel ein paar Umdrehungen drehen, damit der Powermeter aufwacht."; }
+  else { for (const id of ["ble", "bleHr"]) { $(id).disabled = true; $(id).style.opacity = 0.4; }
+    $("bleHint").textContent = "Safari auf dem iPhone kann kein Bluetooth. Öffne diese Seite stattdessen in der kostenlosen App „Bluefy“ (App Store), dann lässt sich der Powermeter hier koppeln. Ohne Powermeter wird die Ist-Leistung aus Geschwindigkeit und Steigung geschätzt."; }
+
+  let timer = null;
+  rebuild();
+  fillForm();
+  renderRecButtons();
+  startGps(); keepAwake();
+  timer = setInterval(tick, 1000);
+  window.__kp = { S, tick, onFix, segs: () => segs, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
+    power: () => live(blePower, bleAt, nowFn()), store, show };
+})();

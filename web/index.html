@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>KOM Pacer</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="KOM Pacer">
+<meta name="theme-color" content="#f4f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101418" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<style>
+  :root {
+    --bg:#f4f6f8; --card:#ffffff; --fg:#17202a; --dim:#66727f; --line:#e3e8ee; --accent:#0f9d6b; --accent-fg:#ffffff;
+    --red:#e5484d; --yel:#f5c400; --grn:#2fb86a; --blu:#3b82f6; --shadow:0 2px 10px rgba(20,30,45,.08);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#101418; --card:#1a2027; --fg:#f2f5f8; --dim:#98a4b1; --line:#2a323c; --accent:#34c58a; --accent-fg:#06281b;
+      --shadow:0 2px 10px rgba(0,0,0,.35); }
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg);
+    font-family: ui-rounded, "SF Pro Rounded", -apple-system, "Helvetica Neue", Arial, sans-serif; }
+  body { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+  button { font-family:inherit; }
+  #app { display:flex; flex-direction:column; height:100%; }
+  #views { flex:1 1 auto; min-height:0; position:relative; }
+  .view { display:none; flex-direction:column; position:absolute; inset:0; }
+  .view.on { display:flex; }
+  .lbl { color:var(--dim); font-size:12px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; }
+  .card { background:var(--card); border-radius:20px; box-shadow:var(--shadow); }
+  .ok { color:var(--grn); } .bad { color:var(--red); } .warn { color:#c79a00; }
+
+  /* Tab-Leiste */
+  #tabs { display:flex; background:var(--card); border-top:1px solid var(--line); flex:0 0 auto; padding-bottom:env(safe-area-inset-bottom); }
+  #tabs button { flex:1; background:none; border:none; color:var(--dim); font-size:12px; font-weight:700; padding:8px 0 7px;
+    display:flex; flex-direction:column; align-items:center; gap:3px; }
+  #tabs svg { width:26px; height:26px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  #tabs button.on { color:var(--accent); }
+
+  /* Karte */
+  #map { position:absolute; inset:0; background:var(--line); z-index:0; }
+  .leaflet-container { font-family:inherit; }
+  #mapTop { position:absolute; top:10px; left:10px; right:10px; z-index:500; }
+  #searchBox { display:flex; align-items:center; gap:8px; padding:4px 6px 4px 16px; border-radius:28px; }
+  #searchBox svg { width:22px; height:22px; stroke:var(--dim); fill:none; stroke-width:2.2; stroke-linecap:round; flex:0 0 auto; }
+  #q { flex:1; border:none; background:none; color:var(--fg); font-size:18px; padding:12px 0; outline:none; font-family:inherit; min-width:0; }
+  #qClear { border:none; background:none; color:var(--dim); font-size:24px; padding:6px 12px; display:none; }
+  #results { margin-top:8px; overflow:hidden; display:none; max-height:50vh; overflow-y:auto; }
+  #results button { display:block; width:100%; text-align:left; background:none; border:none; border-bottom:1px solid var(--line);
+    padding:13px 18px; color:var(--fg); font-size:17px; }
+  #results button:last-child { border-bottom:none; }
+  #results small { display:block; color:var(--dim); font-size:14px; margin-top:2px; }
+  #results .info { padding:14px 18px; color:var(--dim); font-size:15px; }
+  #turn { display:none; align-items:center; gap:14px; padding:12px 16px; background:var(--accent); color:var(--accent-fg); }
+  #turnIcon { width:58px; height:58px; flex:0 0 auto; }
+  #turnIcon svg { width:100%; height:100%; fill:none; stroke:currentColor; stroke-width:3.2; stroke-linecap:round; stroke-linejoin:round; }
+  #turnDist { font-size:34px; font-weight:800; line-height:1; font-variant-numeric:tabular-nums; }
+  #turnText { font-size:18px; font-weight:600; margin-top:3px; line-height:1.2; }
+  #mapBtns { position:absolute; right:10px; bottom:96px; z-index:500; display:flex; flex-direction:column; gap:10px; }
+  .fab { width:52px; height:52px; border-radius:26px; border:none; background:var(--card); color:var(--fg); box-shadow:var(--shadow);
+    display:flex; align-items:center; justify-content:center; }
+  .fab svg { width:26px; height:26px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .fab.on { background:var(--accent); color:var(--accent-fg); }
+  #mapBottom { position:absolute; left:10px; right:10px; bottom:10px; z-index:500; display:flex; gap:10px; align-items:stretch; }
+  #chip { padding:8px 16px; display:flex; flex-direction:column; justify-content:center; min-width:104px; }
+  #chipSpd { font-size:30px; font-weight:800; line-height:1; font-variant-numeric:tabular-nums; }
+  #chipSub { font-size:13px; color:var(--dim); font-weight:600; margin-top:2px; }
+  #routeBar { flex:1; display:none; align-items:center; padding:8px 8px 8px 16px; gap:8px; min-width:0; }
+  #routeInfo { flex:1; min-width:0; }
+  #routeKm { font-size:22px; font-weight:800; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  #routeEta { font-size:13px; color:var(--dim); font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #routeStop { border:none; background:var(--red); color:#fff; font-weight:700; font-size:15px; border-radius:16px; padding:12px 14px; }
+  #radarLbl { position:absolute; left:10px; bottom:84px; z-index:500; font-size:13px; font-weight:700; padding:6px 12px; border-radius:14px; display:none; }
+  .me { width:26px; height:26px; }
+  .me svg { width:26px; height:26px; filter:drop-shadow(0 1px 3px rgba(0,0,0,.4)); }
+
+  /* Daten */
+  #dash { padding:8px 12px 10px; gap:10px; user-select:none; -webkit-user-select:none; }
+  #dtop { display:flex; justify-content:space-between; align-items:center; color:var(--dim); font-size:14px; font-weight:600; padding:0 4px; }
+  #spdBox { text-align:center; padding:8px 0 10px; }
+  #spd { font-size:min(30vw, 21vh); font-weight:800; line-height:.95; font-variant-numeric:tabular-nums; letter-spacing:-.03em; }
+  #tiles { flex:1 1 auto; display:grid; grid-template-columns:1fr 1fr; grid-auto-rows:1fr; gap:10px; min-height:0; }
+  #tiles > div { display:flex; flex-direction:column; justify-content:center; align-items:center; padding:2px; }
+  #tiles .v { font-size:min(10.5vw, 6.4vh); font-weight:800; font-variant-numeric:tabular-nums; line-height:1.05; }
+  #tiles .lbl { font-size:11px; margin-top:2px; }
+  #komStrip { text-align:center; font-size:14px; font-weight:600; color:var(--dim); min-height:18px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #recBar { display:flex; gap:10px; }
+  #recBar button { flex:1; border-radius:18px; border:none; background:var(--card); color:var(--fg); font-size:18px; font-weight:800; padding:14px 0; box-shadow:var(--shadow); }
+  #recBtn.go { background:var(--accent); color:var(--accent-fg); }
+  #recBtn.stop { background:var(--red); color:#fff; }
+
+  /* KOM */
+  #ride { padding:8px 14px 12px; user-select:none; -webkit-user-select:none; }
+  #segname { font-size:19px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:center; min-height:26px; }
+  #targetBox { flex:1 1 auto; display:flex; flex-direction:column; justify-content:center; align-items:center; min-height:0; margin:8px 0; }
+  #target { font-size:min(42vw, 30vh); line-height:.95; font-weight:800; font-variant-numeric:tabular-nums; letter-spacing:-.03em; }
+  #sub { color:var(--dim); font-size:16px; font-weight:600; min-height:22px; text-align:center; }
+  .gauge { position:relative; height:60px; margin:8px 0 16px; display:flex; }
+  .gauge i { display:block; height:100%; }
+  .gauge .r { width:20%; background:var(--red); border-radius:16px 0 0 16px; }
+  .gauge .y { width:20%; background:var(--yel); }
+  .gauge .g { width:20%; background:var(--grn); }
+  .gauge .b { width:40%; background:var(--blu); border-radius:0 16px 16px 0; }
+  .needle { position:absolute; top:-8px; bottom:-8px; width:12px; margin-left:-6px; background:var(--fg); border:3px solid var(--card);
+    border-radius:6px; left:0; transition:left .35s linear; box-shadow:0 1px 4px rgba(0,0,0,.35); }
+  #row { display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; text-align:center; }
+  #row > div { padding:10px 2px; }
+  #row .v { font-size:30px; font-weight:800; font-variant-numeric:tabular-nums; line-height:1.1; }
+  #row .lbl { font-size:11px; }
+  #wind { color:var(--dim); font-size:14px; font-weight:600; text-align:center; margin-top:10px; min-height:18px; }
+  #status { text-align:center; font-size:15px; font-weight:700; color:var(--dim); margin-top:4px; min-height:20px; }
+
+  /* Training */
+  #train { padding:10px 14px 14px; overflow-y:auto; -webkit-overflow-scrolling:touch; display:none; }
+  #train.on { display:block; }
+  #train.run { display:none; }
+  #train.run.on { display:flex; overflow:hidden; padding:8px 14px 12px; user-select:none; -webkit-user-select:none; }
+  #train.run #planBox { display:none; } #train:not(.run) #wkBox { display:none; }
+  #wkBox { display:flex; flex-direction:column; flex:1 1 auto; min-height:0; }
+  .wk { padding:14px 16px; margin-top:12px; }
+  .wk.today { outline:3px solid var(--accent); }
+  .wk .top { display:flex; align-items:center; gap:10px; }
+  .wk .n { flex:1; min-width:0; } .wk b { display:block; font-size:18px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .wk small { color:var(--dim); font-weight:600; font-size:14px; }
+  .wk .go { border:none; background:var(--accent); color:var(--accent-fg); font-weight:800; font-size:16px; border-radius:16px; padding:12px 16px; font-family:inherit; }
+  .wk .del { border:none; background:none; color:var(--dim); font-size:22px; padding:6px 4px 6px 10px; }
+  .prof { display:flex; align-items:flex-end; height:44px; gap:1px; margin-top:12px; }
+  .prof i { display:block; min-width:1px; border-radius:3px 3px 0 0; }
+  #wkName { font-size:19px; font-weight:700; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-height:26px; }
+  #wkTargetBox { flex:1 1 auto; display:flex; flex-direction:column; justify-content:center; align-items:center; min-height:0; margin:8px 0; }
+  #wkTarget { font-size:min(38vw, 26vh); line-height:.95; font-weight:800; font-variant-numeric:tabular-nums; letter-spacing:-.03em; }
+  #wkStep { color:var(--dim); font-size:17px; font-weight:700; min-height:22px; text-align:center; }
+  #wkRow { display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; text-align:center; }
+  #wkRow > div { padding:10px 2px; }
+  #wkRow .v { font-size:30px; font-weight:800; font-variant-numeric:tabular-nums; line-height:1.1; }
+  #wkRow .lbl { font-size:11px; }
+  #wkNext { color:var(--dim); font-size:15px; font-weight:700; text-align:center; margin:10px 0 8px; min-height:20px; }
+  #wkBtns { display:flex; gap:10px; }
+  #wkBtns button { flex:1; border-radius:18px; border:none; background:var(--card); color:var(--fg); font-size:16px; font-weight:800; padding:13px 0; box-shadow:var(--shadow); }
+  #wkBtns #wkStop { background:var(--red); color:#fff; }
+  textarea.f { width:100%; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:14px; padding:12px; font-size:16px; font-family:inherit; min-height:130px; }
+
+  #toast { display:none; position:fixed; left:14px; right:14px; bottom:calc(84px + env(safe-area-inset-bottom)); z-index:900; padding:14px 16px; font-size:15px; font-weight:700; text-align:center; }
+
+  /* Immer sichtbar: Tempo, Leistung, Puls (auf „Daten“ stehen sie schon groß) */
+  #live { display:grid; grid-template-columns:1fr 1fr 1fr; background:var(--card); border-top:1px solid var(--line); flex:0 0 auto; padding:6px 0 4px; text-align:center; }
+  #live b { font-size:34px; font-weight:800; font-variant-numeric:tabular-nums; line-height:1; }
+  #live span { display:block; color:var(--dim); font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; margin-top:1px; }
+  #live div + div { border-left:1px solid var(--line); }
+  #app.v-dash #live { display:none; }
+
+  /* Menü */
+  #setup { padding:10px 14px 24px; overflow-y:auto; -webkit-overflow-scrolling:touch; display:none; }
+  #setup.on { display:block; }
+  h1 { font-size:26px; margin:6px 4px 2px; }
+  h2 { font-size:15px; margin:0 0 10px; font-weight:800; }
+  .sec { padding:16px; margin-top:14px; }
+  p.hint { color:var(--dim); font-size:14px; line-height:1.4; margin:6px 2px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  label { display:block; font-size:13px; color:var(--dim); font-weight:600; margin:0 0 4px 2px; }
+  input.f { width:100%; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:14px; padding:12px; font-size:17px; font-family:inherit; }
+  button.btn { width:100%; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:16px; padding:13px; font-size:16px; font-weight:700; margin-top:10px; }
+  button.btn.primary { background:var(--accent); border-color:var(--accent); color:var(--accent-fg); }
+  #seglist { list-style:none; padding:0; margin:0 0 10px; }
+  #seglist li { border:1px solid var(--line); border-radius:16px; padding:10px 12px; margin-bottom:8px; display:flex; gap:10px; align-items:center; }
+  #seglist .n { flex:1; min-width:0; } #seglist .n b { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #seglist small { color:var(--dim); }
+  #seglist button { background:none; border:1px solid var(--line); color:var(--fg); border-radius:12px; padding:8px 10px; font-size:14px; font-family:inherit; }
+  #msg { font-size:14px; font-weight:600; min-height:20px; margin-top:8px; }
+  .switch { display:flex; align-items:center; justify-content:space-between; font-size:16px; font-weight:600; padding:4px 2px; }
+  .switch input { width:24px; height:24px; accent-color:var(--accent); }
+</style>
+</head>
+<body>
+<div id="app" class="v-dash">
+<div id="views">
+
+<section id="map-view" class="view">
+  <div id="map"></div>
+  <div id="mapTop">
+    <div id="searchBox" class="card">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+      <input id="q" placeholder="Wohin?" autocomplete="off" autocorrect="off" enterkeyhint="search">
+      <button id="qClear" aria-label="Suche leeren">×</button>
+    </div>
+    <div id="turn" class="card">
+      <div id="turnIcon"></div>
+      <div><div id="turnDist"></div><div id="turnText"></div></div>
+    </div>
+    <div id="results" class="card"></div>
+  </div>
+  <div id="radarLbl" class="card"></div>
+  <div id="mapBtns">
+    <button class="fab" id="radarBtn" aria-label="Regenradar">
+      <svg viewBox="0 0 24 24"><path d="M7 15a4 4 0 010-8 5 5 0 019.6-1.3A4.5 4.5 0 0117 15z"/><path d="M8 19l1-2M12 20l1-2M16 19l1-2"/></svg></button>
+    <button class="fab" id="gpxBtn" aria-label="Route aus GPX-Datei laden">
+      <svg viewBox="0 0 24 24"><path d="M5 19c0-6 4-4 4-9a3 3 0 10-6 0"/><circle cx="18" cy="6" r="2.5"/><path d="M18 8.5c0 5-6 4-6 10.500"/></svg></button>
+    <button class="fab" id="locBtn" aria-label="Auf meine Position zentrieren">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+  </div>
+  <div id="mapBottom">
+    <div id="routeBar" class="card">
+      <div id="routeInfo"><div id="routeKm"></div><div id="routeEta"></div></div>
+      <button id="routeStop">Beenden</button>
+    </div>
+  </div>
+  <input type="file" id="gpxFile" accept=".gpx,application/gpx+xml,text/xml" style="display:none">
+</section>
+
+<section id="dash" class="view on">
+  <div id="dtop"><span id="clock">–:–</span><span id="sens">Sensoren: –</span><span id="gpsq">GPS –</span></div>
+  <div id="spdBox" class="card"><div id="spd">0.0</div><div class="lbl">km/h</div></div>
+  <div id="tiles">
+    <div class="card"><div class="v" id="dPow">–</div><div class="lbl">Leistung 3 s · W</div></div>
+    <div class="card"><div class="v" id="dHr">–</div><div class="lbl">Puls · bpm</div></div>
+    <div class="card"><div class="v" id="dCad">–</div><div class="lbl">Trittfrequenz</div></div>
+    <div class="card"><div class="v" id="dDist">0.00</div><div class="lbl">Distanz · km</div></div>
+    <div class="card"><div class="v" id="dTime">0:00:00</div><div class="lbl">Fahrzeit</div></div>
+    <div class="card"><div class="v" id="dAvg">–</div><div class="lbl">Ø km/h</div></div>
+    <div class="card"><div class="v" id="dAvgP">–</div><div class="lbl">Ø Leistung · W</div></div>
+    <div class="card"><div class="v" id="dElev">0</div><div class="lbl">Höhenmeter</div></div>
+  </div>
+  <div id="komStrip"></div>
+  <div id="recBar"><button id="recBtn" class="go">Start</button><button id="saveBtn" style="display:none">Fahrt speichern</button></div>
+</section>
+
+<section id="ride" class="view">
+  <div id="segname">KOM Pacer</div>
+  <div id="targetBox" class="card">
+    <div class="lbl">Soll-Leistung jetzt · Watt</div>
+    <div id="target">–</div>
+    <div id="sub"></div>
+  </div>
+  <div id="gauge" class="gauge"><i class="r"></i><i class="y"></i><i class="g"></i><i class="b"></i><div id="needle" class="needle"></div></div>
+  <div id="row">
+    <div class="card"><div class="v" id="ist">–</div><div class="lbl" id="istLbl">Ist (geschätzt)</div></div>
+    <div class="card"><div class="v" id="delta">–</div><div class="lbl">zum KOM-Plan</div></div>
+    <div class="card"><div class="v" id="rest">–</div><div class="lbl">Rest</div></div>
+  </div>
+  <div id="wind"></div>
+  <div id="status">Warte auf GPS …</div>
+</section>
+
+<section id="train" class="view">
+  <div id="planBox">
+    <h1>Training</h1>
+    <div id="planList"></div>
+    <div class="sec card">
+      <h2>Training hinzufügen</h2>
+      <button class="btn primary" id="planFileBtn">Workout-Datei laden (.zwo)</button>
+      <input type="file" id="planFile" accept=".zwo,.xml,text/xml" multiple style="display:none">
+      <p class="hint">Oder hier eintippen – eine Zeile pro Abschnitt. Prozent beziehen sich auf deine FTP.</p>
+      <textarea class="f" id="planText" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Schwelle 4x8&#10;2026-12-31&#10;15min 55%&#10;4x 8min 100% / 4min 50%&#10;10min 50%"></textarea>
+      <button class="btn" id="planAdd">Training speichern</button>
+      <div id="planMsg" style="font-size:14px;font-weight:600;min-height:20px;margin-top:8px"></div>
+    </div>
+  </div>
+  <div id="wkBox">
+    <div id="wkName"></div>
+    <div id="wkTargetBox" class="card">
+      <div class="lbl">Ziel-Leistung · Watt</div>
+      <div id="wkTarget">–</div>
+      <div id="wkStep"></div>
+    </div>
+    <div class="gauge" style="position:relative;height:60px;margin:8px 0 16px;display:flex"><i class="r"></i><i class="y"></i><i class="g"></i><i class="b"></i><div id="wkNeedle" class="needle"></div></div>
+    <div id="wkRow">
+      <div class="card"><div class="v" id="wkIst">–</div><div class="lbl">Ist · W</div></div>
+      <div class="card"><div class="v" id="wkLeft">–</div><div class="lbl">Abschnitt</div></div>
+      <div class="card"><div class="v" id="wkTotal">–</div><div class="lbl">Gesamt Rest</div></div>
+    </div>
+    <div id="wkNext"></div>
+    <div id="wkBtns"><button id="wkPause">Pause</button><button id="wkSkip">Weiter ›</button><button id="wkStop">Beenden</button></div>
+  </div>
+</section>
+
+<section id="setup" class="view">
+  <h1>Menü</h1>
+
+  <div class="sec card">
+    <h2>Sensoren</h2>
+    <button class="btn" id="ble">Powermeter verbinden</button>
+    <p class="hint" id="bleHint"></p>
+    <button class="btn" id="bleHr">Pulsgurt verbinden</button>
+    <p class="hint" id="hrHint"></p>
+  </div>
+
+  <div class="sec card">
+    <h2>Strava</h2>
+    <p class="hint" id="stStatus">Nicht verbunden.</p>
+    <div id="stForm">
+      <div class="grid">
+        <div><label for="stCid">Client-ID</label><input class="f" id="stCid" inputmode="numeric" autocomplete="off"></div>
+        <div><label for="stSecret">Client-Secret</label><input class="f" id="stSecret" type="password" autocomplete="off"></div>
+      </div>
+      <p class="hint">Beides steht auf strava.com/settings/api. Dort muss als „Autorisierungs-Callback-Domain“ die Adresse dieser App eingetragen sein: <b id="stDomain"></b></p>
+      <button class="btn primary" id="stConnect">Mit Strava verbinden</button>
+    </div>
+    <button class="btn primary" id="stUpload" style="display:none">Fahrt zu Strava hochladen</button>
+    <label class="switch" id="stAutoRow" style="margin-top:14px;display:none">Nach „Fahrt speichern“ automatisch hochladen <input type="checkbox" id="stAuto"></label>
+    <button class="btn" id="stDisconnect" style="display:none">Strava trennen</button>
+  </div>
+
+  <div class="sec card">
+    <h2>Fahrt</h2>
+    <p class="hint" id="recInfo">Keine gespeicherte Fahrt.</p>
+    <button class="btn" id="export">Als Datei für Strava exportieren</button>
+    <button class="btn" id="discard">Aufzeichnung verwerfen</button>
+    <label class="switch" style="margin-top:14px">Abbiegehinweise ansagen <input type="checkbox" id="voice"></label>
+  </div>
+
+  <div class="sec card">
+    <h2>KOM-Segmente</h2>
+    <ul id="seglist"></ul>
+    <label for="segIds">Strava-Segment (Link oder Nummer)</label>
+    <input class="f" id="segIds" placeholder="strava.com/segments/9024640" autocapitalize="off" autocorrect="off">
+    <div id="tokenRow"><label for="token" style="margin-top:10px">Strava Zugriffs-Token (nur nötig, solange Strava oben nicht verbunden ist)</label>
+    <input class="f" id="token" type="password" autocomplete="off" placeholder="von strava.com/settings/api"></div>
+    <button class="btn primary" id="load">Segment laden</button>
+    <button class="btn" id="loadStar">Alle Stern-Segmente laden</button>
+    <div id="msg"></div>
+    <button class="btn" id="sim">Probefahrt simulieren</button>
+  </div>
+
+  <div class="sec card">
+    <h2>Fahrer &amp; Rad</h2>
+    <div class="grid">
+      <div><label for="ftp">FTP Watt</label><input class="f" id="ftp" inputmode="decimal"></div>
+      <div></div>
+      <div><label for="weight">Körpergewicht kg</label><input class="f" id="weight" inputmode="decimal"></div>
+      <div><label for="bike">Rad + Ausrüstung kg</label><input class="f" id="bike" inputmode="decimal"></div>
+      <div><label for="cda">Aerodynamik CdA m²</label><input class="f" id="cda" inputmode="decimal"></div>
+      <div><label for="crr">Rollwiderstand Crr</label><input class="f" id="crr" inputmode="decimal"></div>
+      <div><label for="margin">Sekunden unter KOM</label><input class="f" id="margin" inputmode="decimal"></div>
+      <div><label for="wf">Windfaktor</label><input class="f" id="wf" inputmode="decimal"></div>
+    </div>
+  </div>
+
+  <div class="sec card">
+    <h2>Wind</h2>
+    <p class="hint">Kommt automatisch aus dem Wetterdienst. Nur ausfüllen, wenn du ihn selbst vorgeben willst.</p>
+    <div class="grid">
+      <div><label for="mws">Wind m/s</label><input class="f" id="mws" inputmode="decimal" placeholder="automatisch"></div>
+      <div><label for="mwd">kommt aus (Grad)</label><input class="f" id="mwd" inputmode="decimal"></div>
+    </div>
+  </div>
+</section>
+
+</div>
+<div id="live">
+  <div><b id="liveSpd">0.0</b><span>km/h</span></div>
+  <div><b id="livePow">–</b><span>Watt</span></div>
+  <div><b id="liveHr">–</b><span>Puls</span></div>
+</div>
+<div id="toast" class="card"></div>
+<nav id="tabs">
+  <button data-v="map-view"><svg viewBox="0 0 24 24"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg>Karte</button>
+  <button data-v="dash" class="on"><svg viewBox="0 0 24 24"><path d="M4 16a8 8 0 1116 0"/><path d="M12 16l4-6"/></svg>Daten</button>
+  <button data-v="train"><svg viewBox="0 0 24 24"><path d="M4 20V10M9 20V4M14 20v-8M19 20V7"/></svg>Training</button>
+  <button data-v="ride"><svg viewBox="0 0 24 24"><path d="M5 20V8l4 3 3-6 3 6 4-3v12z"/></svg>KOM</button>
+  <button data-v="setup"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>Menü</button>
+</nav>
+</div>
+<script src="vendor/leaflet.js"></script>
+<script src="core.js"></script>
+<script src="app.js"></script>
+<script src="nav.js"></script>
+<script src="strava.js"></script>
+<script src="training.js"></script>
+</body>
+</html>

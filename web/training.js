@@ -51,7 +51,7 @@
   // je Woche: Dienstag, Donnerstag, Samstag, Sonntag (freiwillig)
   const WEEKS = [["cad", "test", "ga120", "rec"], ["ss1", "cad", "ga150", "rec"], ["ss2", "spr", "ga180", "rec"], ["rec", "ss1", "ga120", null],
     ["thr1", "ss3", "ga150", "rec"], ["vo1", "thr2", "ga180", "rec"], ["vo2", "thr3", "ga180", "rec"], ["rec", "test", "ga120", null],
-    ["vo3", "an1", "gaspr", "rec"], ["vo4", "an2", "kom", "ga90"], ["vo3", "an2", "hunt", "rec"], ["rec", "spr", "test", "hunt"]];
+    ["vo3", "an1", "ga150", "rec"], ["vo4", "an2", "gaspr", "ga90"], ["vo3", "kom", "hunt", "rec"], ["rec", "spr", "test", "hunt"]];
   function planStart() {     // erster Montag im Januar; ab Juli zählt schon der nächste Winter
     const now = new Date(), d = new Date(now.getFullYear() + (now.getMonth() >= 6 ? 1 : 0), 0, 1, 12);
     while (d.getDay() !== 1) d.setDate(d.getDate() + 1);
@@ -168,14 +168,15 @@
     const sm = document.createElement("small");
     const missed = !w.done && w.date && w.date < td;
     const when = w.done ? "Erledigt ✓" : w.date === td ? "Heute" : w.date ? day(w.date).toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "numeric" }) + (missed ? " · offen" : "") : "Ohne Datum";
-    sm.textContent = `${when} · ${mmss(total(w)).replace(/:\d\d$/, "")} ${total(w) >= 3600 ? "h" : "min"}` + (w.opt ? " · freiwillig" : "") + (w.result ? ` · Ø ${w.result.avg} W (Ziel ${w.result.target} W)` : "");
+    sm.textContent = `${when} · ${total(w) >= 3600 ? hrs(total(w)) : Math.round(total(w) / 60) + " min"}` + (w.opt ? " · freiwillig" : "") + (w.result ? ` · Ø ${w.result.avg} W (Ziel ${w.result.target} W)` : "");
     n.append(b, sm);
     const go = document.createElement("button"); go.className = "go"; go.textContent = w.done ? "Nochmal" : "Starten"; go.onclick = () => start(w.id);
     top.append(n, go);
     if (!w.wk) { const del = document.createElement("button"); del.className = "del"; del.textContent = "×"; del.setAttribute("aria-label", "Training löschen");
       del.onclick = () => { plan = plan.filter((x) => x.id !== w.id); save(); renderList(); }; top.append(del); }
     c.append(top);
-    if (w.why && (big || !w.done)) { const y = document.createElement("p"); y.className = "why"; y.textContent = w.why; c.append(y); }
+    if (w.why && !big) { n.onclick = () => { const o = c.querySelector(".why"); if (o) o.remove(); else { const y = document.createElement("p"); y.className = "why"; y.textContent = w.why; top.after(y); } }; }
+    if (w.why && big) { const y = document.createElement("p"); y.className = "why"; y.textContent = w.why; c.append(y); }
     c.append(profile(w));
     return c;
   }

@@ -478,6 +478,27 @@ async function testNative(browser) {
   check("F34", "Powermeter koppelt in der App direkt über Bluetooth (ohne Bluefy) und liefert Leistung", ble.svc === "00001818-0000-1000-8000-00805f9b34fb" && ble.key === "notification|AA-11|00001818-0000-1000-8000-00805f9b34fb|00002a63-0000-1000-8000-00805f9b34fb" && /Verbunden: Assioma/.test(ble.hint) && !ble.off && watts === 250, `${ble.hint} · ${watts} W`);
   await page.evaluate(() => { __fake.listeners["disconnected|AA-11"](); }); await page.waitForTimeout(600);
   check("F34", "Nach einem Verbindungsabriss verbindet sich der Sensor von selbst neu", await page.evaluate(() => __fake.calls.filter((c) => c[1] === "connect").length === 2 && /Verbunden/.test(bleHint.textContent)));
+  // Radar-Rücklicht
+  await page.click("#bleRadar");
+  await page.waitForFunction(() => __radar.connected(), null, { timeout: 5000 }).catch(() => {});
+  const R = "notification|AA-11|6a4e3200-667b-11e3-949a-0800200c9a66|6a4e3203-667b-11e3-949a-0800200c9a66";
+  const rq = await page.evaluate(() => __fake.calls.filter((c) => c[1] === "requestDevice").pop()[2]);
+  const state = () => page.evaluate(() => ({ cls: radarBar.className, shown: getComputedStyle(radarBar).display, near: radarNear.textContent, dots: radarDots.children.length, lv: __radar.level(), hint: radarHint.textContent }));
+  const idle = await state();
+  await page.evaluate((k) => __fake.listeners[k]({ value: "10012d28025a23" }), R);
+  const car = await state();
+  await page.click('#tabs button[data-v="dash"]'); await page.waitForTimeout(400);
+  await page.screenshot({ path: path.join(SHOTS, "radar-warnung.png") });
+  check("F35", "Radar verbindet über Bluetooth; Fahrzeuge von hinten erscheinen als Leiste mit Abstand auf jeder Ansicht", rq.optionalServices[0] === "6a4e3200-667b-11e3-949a-0800200c9a66" && idle.shown === "block" && idle.lv === 0 && car.cls === "car" && car.near === "45 m" && car.dots === 2 && /2 Fahrzeuge hinter dir/.test(car.hint), `${car.near}, ${car.dots} Fahrzeuge`);
+  await page.evaluate((k) => __fake.listeners[k]({ value: "1001144b" }), R);
+  const fast = await state();
+  await page.evaluate((k) => __fake.listeners[k]({ value: "10" }), R);
+  const clear = await state();
+  check("F35", "Schnell nahendes Fahrzeug (ab 60 km/h Annäherung) warnt rot; ist die Straße frei, verschwindet die Warnung", fast.cls === "fast" && fast.lv === 2 && fast.near === "20 m" && clear.lv === 0 && clear.dots === 0 && clear.near === "" && clear.cls === "clear", `${fast.cls} → ${clear.cls}`);
+  await page.evaluate((k) => __fake.listeners[k]({ value: "1001503c" }), R); await page.waitForTimeout(2900);
+  check("F35", "Meldet das Radar nichts mehr, verschwindet das Fahrzeug nach 2,5 s von selbst", (await state()).dots === 0);
+  await menu(page); await page.click("#radarTest"); await page.waitForTimeout(1300);
+  check("F35", "„Radar-Warnung ausprobieren“ zeigt ein nahendes Fahrzeug", (await state()).dots === 1);
   await page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
   check("N5", "Keine Skriptfehler", page.errs.length === 0, page.errs.join("; "));
   await ctx.close();

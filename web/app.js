@@ -869,6 +869,7 @@
     b.textContent = rec.on ? "Pause" : has ? "Weiter" : "Start";
     b.className = rec.on ? "stop" : "go";
     $("saveBtn").style.display = !rec.on && has ? "" : "none";
+    $("discard").style.display = $("export").style.display = has ? "" : "none";
     $("recInfo").textContent = has
       ? `Aufgezeichnet: ${(rec.dist / 1000).toFixed(2)} km, ${hms(rec.mov)} Fahrzeit, ${rec.samples.length} Messpunkte.`
       : "Keine gespeicherte Fahrt.";
@@ -1045,7 +1046,7 @@
   const put = (id, t) => { const el = $(id); if (el.textContent !== t) el.textContent = t; };
   function renderMenu() {
     const now = nowFn(), pm = blePower != null && now - bleAt < 5000, pulse = hr != null && Date.now() - hrAt < 5000;
-    put("secSensSum", `Powermeter ${pm ? "✓" : "–"} · Puls ${pulse ? "✓" : "–"} · Radar ${window.__radar && __radar.connected() ? "✓" : "–"}`);
+    put("secSensSum", `Leistung ${pm ? "✓" : "–"} · Puls ${pulse ? "✓" : "–"} · Radar ${window.__radar && __radar.connected() ? "✓" : "–"}`);
     const st = window.__strava && window.__strava.connected() ? window.__strava.state() : null;
     put("secStravaSum", st ? "Verbunden" + (st.name ? " als " + st.name : "") : "Nicht verbunden");
     put("secRideSum", rec.on ? "Aufzeichnung läuft" : rec.samples.length ? `${(rec.dist / 1000).toFixed(1).replace(".", ",")} km nicht gespeichert` : "Keine Aufzeichnung");
@@ -1084,7 +1085,8 @@
   $("recBtn").onclick = recToggle;
   $("saveBtn").onclick = () => (window.__strava && window.__strava.connected() && window.__strava.auto() ? window.__strava.uploadRide() : exportRide());
   $("export").onclick = exportRide;
-  $("discard").onclick = discardRide;
+  $("discard").onclick = () => { if (!rec.samples.length) return;
+    if (confirm(`Die Aufzeichnung (${(rec.dist / 1000).toFixed(1).replace(".", ",")} km) wirklich verwerfen? Das lässt sich nicht rückgängig machen.`)) discardRide(); };
   $("load").onclick = () => { readForm(); onLoad(false); };
   $("loadStar").onclick = () => { readForm(); onLoad(true); };
   const applyTheme = () => document.documentElement.classList.toggle("dark", !!store.get("kp_dark", false));

@@ -123,7 +123,7 @@
   }
 
   $("stConnect").onclick = connect;
-  $("stDisconnect").onclick = disconnect;
+  $("stDisconnect").onclick = () => { if (confirm("Strava wirklich trennen? KOMs, Bestwerte und der Abgleich des Plans kommen dann nicht mehr von selbst.")) disconnect(); };
   $("stUpload").onclick = uploadRide;
   $("stAuto").onchange = () => { st.auto = $("stAuto").checked; save(); render(); };
   window.addEventListener("online", retryPending);

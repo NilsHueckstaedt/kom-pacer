@@ -490,6 +490,8 @@
   #recSum .eff { display:flex; justify-content:space-between; gap:10px; padding:9px 0; border-top:.5px solid var(--line); font-size:15px; }
   #recSum .eff span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } #recSum .eff b { font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
   #recSum { margin-bottom:10px; }
+  /* Knöpfe, die etwas löschen: rot, wie in iOS */
+  button.btn.danger { color:var(--red); }
 </style>
 </head>
 <body>
@@ -629,7 +631,7 @@
       <input class="f" id="inPct" inputmode="decimal">
       <p class="hint">Drinnen schafft man meist 5 bis 10 % weniger als draußen. Mit 93 % werden alle Vorgaben auf der Rolle entsprechend gesenkt. Fühlt es sich zu hart an, stell 90 ein.</p>
       <button class="btn" id="tpShift">Plan um eine Woche verschieben</button>
-      <button class="btn" id="tpDrop">Plan entfernen</button>
+      <button class="btn danger" id="tpDrop">Plan entfernen</button>
       <button class="btn primary" id="tpLoad">12-Wochen-Plan ab Januar laden</button>
     </details>
   </div>
@@ -661,7 +663,7 @@
     <p class="hint" id="recInfo">Keine gespeicherte Fahrt.</p>
     <div id="recSum" style="display:none"></div>
     <button class="btn" id="export">Als Datei für Strava exportieren</button>
-    <button class="btn" id="discard">Aufzeichnung verwerfen</button>
+    <button class="btn danger" id="discard">Aufzeichnung verwerfen</button>
   </details>
   <details class="sec card" id="secSens">
     <summary><h2>Sensoren</h2><span class="sum" id="secSensSum"></span></summary>
@@ -698,7 +700,7 @@
     </div>
     <button class="btn primary" id="stUpload" style="display:none">Fahrt zu Strava hochladen</button>
     <label class="switch" id="stAutoRow" style="margin-top:14px;display:none">Nach „Fahrt speichern“ automatisch hochladen <input type="checkbox" id="stAuto"></label>
-    <button class="btn" id="stDisconnect" style="display:none">Strava trennen</button>
+    <button class="btn danger" id="stDisconnect" style="display:none">Strava trennen</button>
     <button class="btn" id="stCheck">Strava-Verbindung prüfen</button>
     <p class="hint" id="stCheckOut" style="white-space:pre-wrap; word-break:break-word"></p>
   </details>

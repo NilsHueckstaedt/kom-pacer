@@ -137,6 +137,8 @@ async function testBikeComputerAndKom(browser) {
   await page.waitForTimeout(400); await page.screenshot({ path: path.join(SHOTS, "menue-zusammenfassung.png") });
   check("F49", "Zusammenfassung der Fahrt: Strecke, Zeit, Ø- und Höchstwerte und das gefahrene Segment mit Zeit gegen KOM; Ansage am Segment-Ende", sum.m && sum.m.km > 0.5 && sum.m.pMax >= 400 && sum.m.efforts.length === 1 && Math.abs(sum.m.efforts[0].t - end.result) < 0.1 && ["Strecke", "Fahrzeit", "Ø Watt", "Max Watt"].every((t) => sum.tiles.includes(t)) && /^Radbrücke.*\d:\d\d · [+−]\d+,\d s$/.test(sum.eff || "") && /Bestzeit$/.test(sum.said || ""),
     `${sum.tiles.length} Werte · ${sum.eff} · „${sum.said}“`);
+  const dz = await page.evaluate(() => { const before = __kp.rec().samples.length, red = getComputedStyle(discard).color; discard.click(); return { before, after: __kp.rec().samples.length, red, sens: secSensSum.textContent, cut: secSensSum.scrollWidth > secSensSum.clientWidth + 1 }; });
+  check("N9", "„Aufzeichnung verwerfen“ ist rot und fragt nach: ohne Bestätigung bleibt die Fahrt; der Sensoren-Status passt in die Zeile", dz.before > 0 && dz.after === dz.before && /255, 59, 48|255, 69, 58/.test(dz.red) && !dz.cut, `${dz.before} → ${dz.after} Messpunkte · ${dz.sens}`);
   const expDist = 81 * V;
   check("F4", "Distanz und Fahrzeit der Aufzeichnung stimmen (±4 %)", Math.abs(end.rec.dist - expDist) / expDist < 0.04 && Math.abs(end.rec.mov - 81) <= 2, `${Math.round(end.rec.dist)} m, ${end.rec.mov} s`);
   const tp = (end.tcx.match(/<Trackpoint>/g) || []).length;

@@ -20,7 +20,7 @@
   window.addEventListener("unhandledrejection", (ev) => logErr("Hintergrund", ev.reason));
   function toast(text, onTap) {
     const el = $("toast");
-    el.textContent = text; el.style.display = "block"; el.className = "card" + (onTap ? " tap" : "");
+    el.textContent = text; el.style.display = "block"; el.className = "card" + (onTap ? " tap" : ""); pulse(el);
     el.onclick = onTap || null;
     clearTimeout(toast.timer); toast.timer = setTimeout(() => { el.style.display = "none"; }, onTap ? 20000 : 7000);
   }
@@ -893,7 +893,9 @@
   }
 
   // ---------- Ansicht / Formular ----------
+  const ORDER = ["map-view", "dash", "train", "ride", "setup"];
   function show(id) {
+    if (id !== curView) { const d = ORDER.indexOf(id) - ORDER.indexOf(curView); $("views").dataset.dir = d < 0 ? "back" : "fwd"; }
     curView = id;
     for (const v of document.querySelectorAll(".view")) v.classList.toggle("on", v.id === id);
     for (const b of document.querySelectorAll("#tabs button")) b.classList.toggle("on", b.dataset.v === id);
@@ -980,6 +982,21 @@
       toast("Neue Version verfügbar – hier tippen zum Aktualisieren.", () => { flush(); location.reload(); });
     });
   }
-  window.__kp = { bleWhy, indoor: () => indoor, setIndoor, feedPower, onPower, powerCap, powerCurve, bestPowers, segBrief, awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
+  // Wischen wechselt den Reiter – nicht auf der Karte (dort verschiebt Wischen die Karte), nicht in Eingaben und nicht im laufenden Segment oder Training
+  let sw = null;
+  $("views").addEventListener("touchstart", (e) => {
+    const t = e.touches[0];
+    sw = e.touches.length === 1 && curView !== "map-view" && !e.target.closest("input, textarea, select, .leaflet-container") && S.state !== 1 && !$("train").classList.contains("run") ? { x: t.clientX, y: t.clientY, t: Date.now() } : null;
+  }, { passive: true });
+  $("views").addEventListener("touchend", (e) => {
+    if (!sw) return;
+    const t = e.changedTouches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y, quick = Date.now() - sw.t < 600; sw = null;
+    if (!quick || Math.abs(dx) < 70 || Math.abs(dx) < 2.2 * Math.abs(dy)) return;
+    const i = ORDER.indexOf(curView) + (dx < 0 ? 1 : -1);
+    if (i >= 0 && i < ORDER.length) { if (curView === "setup") readForm(); show(ORDER[i]); startGps(); keepAwake(); }
+  }, { passive: true });
+  // Kurze Betonung, wenn sich etwas Wichtiges ändert (Zielwert, Modus) – läuft als CSS-Animation, kostet keinen Dauerstrom
+  function pulse(el) { if (!el) return; el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop"); }
+  window.__kp = { pulse, bleWhy, indoor: () => indoor, setIndoor, feedPower, onPower, powerCap, powerCurve, bestPowers, segBrief, awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
     power: () => live(blePower, bleAt, nowFn()), store, show };
 })();

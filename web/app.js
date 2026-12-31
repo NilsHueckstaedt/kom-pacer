@@ -625,7 +625,10 @@
       let fin = false, tEnd = el;
       if (S.prog > seg.total - 60 && end.along >= 0 && end.cross < 35) { fin = true; tEnd = (fix.t - S.t0) / 1000 - (fix.v > 1 ? end.along / fix.v : 0); }
       if (!fin && S.prog >= seg.total && end.dist > 60) fin = true;
-      if (fin) { S.state = 2; S.endAt = now; S.result = tEnd; }
+      if (fin) { S.state = 2; S.endAt = now; S.result = tEnd;
+        const df = tEnd - seg.kom, sec = Math.abs(df) < 10 ? Math.abs(df).toFixed(1).replace(".", ",") : String(Math.round(Math.abs(df)));
+        say(df < 0 ? `Geschafft. ${sec} Sekunden unter der Bestzeit` : `Segment beendet. ${sec} Sekunden über der Bestzeit`);
+        if (rec.on || rec.samples.length) { (rec.efforts = rec.efforts || []).push({ id: seg.id, name: seg.name, t: +tEnd.toFixed(1), kom: seg.kom }); if (rec.efforts.length > 30) rec.efforts.shift(); } }
       else if (el > 2 * seg.kom + 60) { S.state = 0; S.prevAlong = null; }
     }
 
@@ -856,6 +859,7 @@
     if (!rec.on && !rec.samples.length) rec.start = Date.now();
     rec.on = !rec.on;
     if (rec.on) { A.at = 0; A.pause = 0; }      // neue Fahrt: sofort KOMs in der Nähe aus Strava holen
+    else if (rec.samples.length > 30) toast("Fahrt pausiert – hier tippen für die Zusammenfassung.", () => { $("toast").style.display = "none"; show("setup"); $("secRide").open = true; $("secRide").scrollIntoView({ block: "start" }); });
     store.set("kp_rec", rec);
     startGps(); keepAwake();
     renderRecButtons();
@@ -868,6 +872,28 @@
     $("recInfo").textContent = has
       ? `Aufgezeichnet: ${(rec.dist / 1000).toFixed(2)} km, ${hms(rec.mov)} Fahrzeit, ${rec.samples.length} Messpunkte.`
       : "Keine gespeicherte Fahrt.";
+    if (curView === "setup") renderSummary();
+  }
+  // Zusammenfassung der Fahrt aus den Messpunkten: [Zeit, Breite, Länge, Höhe, Strecke, Tempo, Watt, Puls, Kadenz]
+  function rideSummary() {
+    if (!rec.samples.length) return null;
+    let vMax = 0, pMax = 0, hSum = 0, hN = 0, hMax = 0, cSum = 0, cN = 0;
+    for (const x of rec.samples) { if (x[5] > vMax) vMax = x[5]; if (x[6] > pMax) pMax = x[6]; if (x[7]) { hSum += x[7]; hN++; if (x[7] > hMax) hMax = x[7]; } if (x[8]) { cSum += x[8]; cN++; } }
+    const avgP = rec.pN ? rec.pSum / rec.pN : null;
+    return { km: rec.dist / 1000, mov: rec.mov, avg: rec.mov > 5 ? rec.dist / rec.mov * 3.6 : null, vMax: vMax * 3.6, avgP, pMax: pMax || null, kj: avgP ? avgP * rec.mov / 1000 : null,
+      avgH: hN ? hSum / hN : null, hMax: hMax || null, avgC: cN ? cSum / cN : null, elev: rec.indoor ? null : rec.elev, efforts: (rec.efforts || []).slice() };
+  }
+  function renderSummary() {
+    const box = $("recSum"), m = rideSummary(); box.textContent = "";
+    if (!m) { box.style.display = "none"; return; }
+    box.style.display = "";
+    const n = (v, d) => (v == null ? "–" : v.toFixed(d || 0).replace(".", ",")), g = document.createElement("div"); g.className = "sg";
+    for (const [v, l] of [[n(m.km, 2) + " km", "Strecke"], [hms(m.mov), "Fahrzeit"], [n(m.avg, 1), "Ø km/h"], [n(m.vMax, 1), "Max km/h"], [n(m.avgP), "Ø Watt"], [n(m.pMax), "Max Watt"], [n(m.avgH), "Ø Puls"], [n(m.hMax), "Max Puls"], [n(m.avgC), "Ø Kadenz"], [n(m.kj), "Arbeit kJ"], [m.elev == null ? "–" : n(m.elev), "Höhenmeter"]]) {
+      if (v === "–") continue; const d = document.createElement("div"), b = document.createElement("b"), sp = document.createElement("span"); b.textContent = v; sp.textContent = l; d.append(b, sp); g.append(d); }
+    box.append(g);
+    if (m.efforts.length) { const h = document.createElement("h3"); h.className = "sub"; h.textContent = "Segmente dieser Fahrt"; box.append(h);
+      for (const e of m.efforts) { const r = document.createElement("div"), a = document.createElement("span"), b = document.createElement("b"), df = e.t - e.kom; r.className = "eff";
+        a.textContent = e.name; b.textContent = `${fmt(e.t)} · ${df < 0 ? "−" : "+"}${Math.abs(df).toFixed(1).replace(".", ",")} s`; b.className = df < 0 ? "ok" : ""; r.append(a, b); box.append(r); } }
   }
   const hms = (s) => Math.floor(s / 3600) + ":" + String(Math.floor(s / 60) % 60).padStart(2, "0") + ":" + String(Math.floor(s) % 60).padStart(2, "0");
   function tcx() {
@@ -936,30 +962,30 @@
   // ---------- Fahrradcomputer-Anzeige ----------
   function renderDash(now, fresh) {
     const rn = Date.now(), d = new Date();
-    $("clock").textContent = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+    put("clock", String(String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0")));
     const p = live(blePower, bleAt, nowFn()), h = live(hr, hrAt, rn), c = live(cad, cadAt, rn);
     $("sPow").className = p != null ? "on" : ""; $("sHr").className = h != null ? "on" : ""; $("sGps").className = fresh ? "on" : "";
-    if (indoor) $("status").textContent = "Rollentrainer – Tempo aus der Leistung";
-    $("gpsq").textContent = fresh ? "GPS ±" + Math.round(fix.acc || 0) + " m" : "GPS";
-    $("tripLbl").textContent = rec.on ? "Fahrt · Aufzeichnung läuft" : rec.samples.length ? "Fahrt · pausiert" : "Fahrt";
-    $("spd").textContent = (vS * 3.6).toFixed(1);
-    $("dPow").textContent = p == null ? "–" : Math.round(p);
-    $("dHr").textContent = h == null ? "–" : h;
+    if (indoor) put("status", String("Rollentrainer – Tempo aus der Leistung"));
+    put("gpsq", String(fresh ? "GPS ±" + Math.round(fix.acc || 0) + " m" : "GPS"));
+    put("tripLbl", String(rec.on ? "Fahrt · Aufzeichnung läuft" : rec.samples.length ? "Fahrt · pausiert" : "Fahrt"));
+    put("spd", String((vS * 3.6).toFixed(1)));
+    put("dPow", String(p == null ? "–" : Math.round(p)));
+    put("dHr", String(h == null ? "–" : h));
     const zp = zone(p, +cfg.ftp, PZ), zh = zone(h, +cfg.hrmax, HZ);
     put("dPowLbl", zp ? zp.name : "Leistung"); $("dPowLbl").dataset.z = zp ? zp.i : "";
     put("dHrLbl", zh ? `${zh.name} · ${Math.round(h / +cfg.hrmax * 100)} %` : "Puls"); $("dHrLbl").dataset.z = zh ? zh.i : "";
-    $("dCad").textContent = c == null ? "–" : Math.round(c);
-    $("dDist").textContent = (rec.dist / 1000).toFixed(2);
-    $("dTime").textContent = hms(rec.mov);
-    $("dAvg").textContent = rec.mov > 5 ? ((rec.dist / rec.mov) * 3.6).toFixed(1) : "–";
-    $("dAvgP").textContent = rec.pN ? Math.round(rec.pSum / rec.pN) : "–";
-    $("dElev").textContent = Math.round(rec.elev);
+    put("dCad", String(c == null ? "–" : Math.round(c)));
+    put("dDist", String((rec.dist / 1000).toFixed(2)));
+    put("dTime", String(hms(rec.mov)));
+    put("dAvg", String(rec.mov > 5 ? ((rec.dist / rec.mov) * 3.6).toFixed(1) : "–"));
+    put("dAvgP", String(rec.pN ? Math.round(rec.pSum / rec.pN) : "–"));
+    put("dElev", String(Math.round(rec.elev)));
     let k = "";
     if (segs.length && S.seg && fresh) {
       if (S.state === 1) k = "Im Segment: " + S.seg.name;
       else if (S.toStart != null) k = `KOM-Start in ${S.toStart >= 1000 ? (S.toStart / 1000).toFixed(1) + " km" : Math.round(S.toStart) + " m"} · ${S.seg.name}`;
     } else if (!segs.length) k = autoStatus() || "Kein KOM-Segment geladen (Menü)";
-    $("komStrip").textContent = k || "KOM-Übersicht";
+    put("komStrip", String(k || "KOM-Übersicht"));
     $("komChip").className = "card" + (S.state === 1 && fresh ? " live" : "");
   }
 
@@ -1110,6 +1136,6 @@
   }, { passive: true });
   // Kurze Betonung, wenn sich etwas Wichtiges ändert (Zielwert, Modus) – läuft als CSS-Animation, kostet keinen Dauerstrom
   function pulse(el) { if (!el) return; el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop"); }
-  window.__kp = { said, backupData, restore, bestDays, komRound, stravaGet, pulse, bleWhy, indoor: () => indoor, setIndoor, feedPower, onPower, powerCap, powerCurve, bestPowers, segBrief, awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
+  window.__kp = { rideSummary, said, backupData, restore, bestDays, komRound, stravaGet, pulse, bleWhy, indoor: () => indoor, setIndoor, feedPower, onPower, powerCap, powerCurve, bestPowers, segBrief, awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
     power: () => live(blePower, bleAt, nowFn()), store, show };
 })();

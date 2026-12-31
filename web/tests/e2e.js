@@ -132,6 +132,11 @@ async function testBikeComputerAndKom(browser) {
   const end = await page.evaluate(() => ({ state: __kp.S.state, result: __kp.S.result, view: document.querySelector(".view.on").id, rec: __kp.rec(), tcx: __kp.tcx() }));
   const expT = seg.total / V;
   check("F10", "Segmentzeit wird auf ±0,5 s gemessen", end.state === 2 && Math.abs(end.result - expT) < 0.5, `${end.result.toFixed(2)} s (rechnerisch ${expT.toFixed(2)} s)`);
+  const sum = await page.evaluate(() => { const m = __kp.rideSummary(); document.querySelector('#tabs button[data-v="setup"]').click(); secRide.open = true;
+    return { m, said: __kp.said.slice(-1)[0], tiles: [...document.querySelectorAll("#recSum .sg span")].map((x) => x.textContent), eff: (document.querySelector("#recSum .eff") || {}).textContent }; });
+  await page.waitForTimeout(400); await page.screenshot({ path: path.join(SHOTS, "menue-zusammenfassung.png") });
+  check("F49", "Zusammenfassung der Fahrt: Strecke, Zeit, Ø- und Höchstwerte und das gefahrene Segment mit Zeit gegen KOM; Ansage am Segment-Ende", sum.m && sum.m.km > 0.5 && sum.m.pMax >= 400 && sum.m.efforts.length === 1 && Math.abs(sum.m.efforts[0].t - end.result) < 0.1 && ["Strecke", "Fahrzeit", "Ø Watt", "Max Watt"].every((t) => sum.tiles.includes(t)) && /^Radbrücke.*\d:\d\d · [+−]\d+,\d s$/.test(sum.eff || "") && /Bestzeit$/.test(sum.said || ""),
+    `${sum.tiles.length} Werte · ${sum.eff} · „${sum.said}“`);
   const expDist = 81 * V;
   check("F4", "Distanz und Fahrzeit der Aufzeichnung stimmen (±4 %)", Math.abs(end.rec.dist - expDist) / expDist < 0.04 && Math.abs(end.rec.mov - 81) <= 2, `${Math.round(end.rec.dist)} m, ${end.rec.mov} s`);
   const tp = (end.tcx.match(/<Trackpoint>/g) || []).length;

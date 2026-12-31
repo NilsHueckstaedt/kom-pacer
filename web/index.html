@@ -482,6 +482,14 @@
   #guide .gs.done::after { content:""; position:absolute; left:6.5px; top:17px; width:5px; height:9px; border:solid #fff; border-width:0 2px 2px 0; transform:rotate(45deg); }
   #guide .gs.done span { color:var(--dim); }
   ol.steps { padding-left:22px; } ol.steps li { margin:3px 0; }
+  /* Zusammenfassung der Fahrt */
+  #recSum .sg { display:grid; grid-template-columns:repeat(3,1fr); gap:14px 8px; margin:4px 0 14px; }
+  #recSum .sg div { display:flex; flex-direction:column; min-width:0; }
+  #recSum .sg b { font-size:20px; font-weight:600; font-variant-numeric:tabular-nums; letter-spacing:-.02em; white-space:nowrap; }
+  #recSum .sg span { font-size:12px; color:var(--dim); }
+  #recSum .eff { display:flex; justify-content:space-between; gap:10px; padding:9px 0; border-top:.5px solid var(--line); font-size:15px; }
+  #recSum .eff span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } #recSum .eff b { font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  #recSum { margin-bottom:10px; }
 </style>
 </head>
 <body>
@@ -651,6 +659,7 @@
   <details class="sec card" id="secRide">
     <summary><h2>Aufzeichnung</h2><span class="sum" id="secRideSum"></span></summary>
     <p class="hint" id="recInfo">Keine gespeicherte Fahrt.</p>
+    <div id="recSum" style="display:none"></div>
     <button class="btn" id="export">Als Datei für Strava exportieren</button>
     <button class="btn" id="discard">Aufzeichnung verwerfen</button>
   </details>

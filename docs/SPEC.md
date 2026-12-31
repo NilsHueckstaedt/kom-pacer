@@ -58,6 +58,7 @@ Jede Anforderung hat eine Nummer; die Tests in `web/tests/e2e.js` nennen die Num
 | F46 | Ansagen im Segment: Start mit Ziel-Leistung, alle 15 s der Stand zum Plan, „Noch 200 Meter“; abschaltbar über „Ansagen“ | Prüfrunde 2 |
 | F47 | Daten-Reiter zeigt die Leistungszone (aus der FTP) und, wenn ein Maximalpuls eingetragen ist, die Pulszone | Prüfrunde 2 |
 | F48 | „Erste Schritte“ oben im Menü (Powermeter koppeln, Strava verbinden, FTP und Gewicht prüfen) mit Stand; ausblendbar. Strava-Einrichtung als drei nummerierte Schritte. Zahlen in deutscher Schreibweise; Tippflächen mindestens 44 px | Prüfrunde 3 |
+| F49 | Zusammenfassung der Fahrt im Menü (Strecke, Zeit, Ø- und Höchstwerte, Arbeit, Höhenmeter, gefahrene Segmente mit Zeit gegen KOM); Hinweis darauf beim Pausieren; Ansage am Segment-Ende. Die Datenanzeige schreibt nur geänderte Werte | Prüfrunde 4 |
 
 ### Nicht funktional
 
@@ -161,6 +162,7 @@ nachgebildeten Bluetooth-Sensoren und nachgebildeten Diensten. Mit `--online` zu
 | F46 | ja (Texte und Zeitpunkte); der Ton nicht | Sprachausgabe am iPhone, vor allem bei gesperrtem Bildschirm |
 | F47 | ja | – |
 | F48 | ja | – |
+| F49 | ja | – |
 | N3, N5 | ja | – |
 | N7, N8 | ja | Offline-Start auf dem iPhone (Safari und Home-Bildschirm) |
 | N9 | nein (nur über die übrigen Tests abgesichert) | tatsächlicher Akkuverbrauch auf dem iPhone |

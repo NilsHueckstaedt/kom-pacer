@@ -169,7 +169,7 @@
   function msg(t, cls) { $("planMsg").className = cls || ""; $("planMsg").textContent = t; }
 
   // ---------- Liste ----------
-  const ZONE = [[0.56, "#9aa5b1"], [0.76, "#3b82f6"], [0.91, "#2fb86a"], [1.06, "#f5c400"], [1.21, "#f08c00"], [9, "#e5484d"]];
+  const ZONE = [[0.56, "#c7c7cc"], [0.76, "#5ac8fa"], [0.91, "#34c759"], [1.06, "#ffcc00"], [1.21, "#ff9500"], [9, "#ff3b30"]];
   function profile(w) {
     const box = document.createElement("div"); box.className = "prof";
     const T = total(w), f = ftp();
@@ -177,7 +177,7 @@
       const frac = s.free ? 0.5 : ((s.a + s.b) / 2) / (s.abs ? f : 1), bar = document.createElement("i");
       bar.style.flex = `${s.dur / T} 0 0`;
       bar.style.height = Math.min(100, Math.max(12, frac * 62)) + "%";
-      bar.style.background = s.free ? "#c8d0d9" : ZONE.find((z) => frac < z[0])[1];
+      bar.style.background = s.free ? "#d1d1d6" : ZONE.find((z) => frac < z[0])[1];
       box.append(bar);
     }
     return box;
@@ -358,6 +358,7 @@
     const s = w.steps[run.i], tg = watts(s, run.t), p = kp.power(), nx = w.steps[run.i + 1];
     $("wkName").textContent = w.name;
     $("wkTarget").textContent = tg == null ? "frei" : tg;
+    if (render.i !== run.i || render.id !== run.id) { render.i = run.i; render.id = run.id; kp.pulse($("wkTargetBox")); }
     $("wkStep").textContent = (run.paused ? "Pausiert · " : "") + `Abschnitt ${run.i + 1} von ${w.steps.length}` + (s.n ? " · " + s.n : "");
     $("wkIst").textContent = p == null ? "–" : Math.round(p);
     $("wkLeft").textContent = mmss(s.dur - run.t);

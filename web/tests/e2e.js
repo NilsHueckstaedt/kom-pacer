@@ -541,6 +541,12 @@ async function testIndoor(browser) {
   await page.evaluate(() => { __trainer.watts = 0; }); await page.waitForTimeout(10000);
   const n1 = await page.evaluate(() => __kp.rec().samples.length); await page.waitForTimeout(2000);
   check("F37", "Ohne Tritt pausiert die Aufzeichnung von selbst", await page.evaluate((n1) => __kp.rec().samples.length === n1, n1));
+  // Wischen wechselt den Reiter
+  const swipe = (x0, x1, sel) => page.evaluate(([x0, x1, sel]) => { const el = document.querySelector(sel), mk = (x) => new Touch({ identifier: 1, target: el, clientX: x, clientY: 300 });
+    el.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [mk(x0)], changedTouches: [mk(x0)] })); el.dispatchEvent(new TouchEvent("touchend", { bubbles: true, touches: [], changedTouches: [mk(x1)] })); return __kp.view(); }, [x0, x1, sel]);
+  await page.click('#tabs button[data-v="dash"]');
+  const sw1 = await swipe(300, 80, "#dash"), sw2 = await swipe(80, 300, "#train"), sw3 = await swipe(80, 300, "#dash"), sw4 = await swipe(300, 80, "#map");
+  check("F38", "Wischen wechselt den Reiter (Daten → Training → Daten → Karte); auf der Karte verschiebt Wischen nur die Karte", sw1 === "train" && sw2 === "dash" && sw3 === "map-view" && sw4 === "map-view", [sw1, sw2, sw3, sw4].join(" → "));
   const why = await page.evaluate(() => [__kp.bleWhy(new Error("2")), __kp.bleWhy(new Error("GATT Server is disconnected"))]);
   check("N7", "Bluetooth gesperrt oder aus: verständlicher Hinweis statt einer bloßen Zahl", /Einstellungen → Bluetooth/.test(why[0]) && /Meldung: 2/.test(why[0]) && why[1] === "Verbindung nicht möglich: GATT Server is disconnected", why[0].slice(0, 60));
   check("N5", "Keine Skriptfehler", page.errs.length === 0, page.errs.join("; "));

@@ -26,7 +26,7 @@
   }
 
   // ---------- Einstellungen ----------
-  const DEF = { ftp: 250, weight: 75, bike: 10.5, cda: 0.37, crr: 0.005, margin: 1, wf: 0.7, mws: "", mwd: "" };
+  const DEF = { ftp: 250, weight: 75, bike: 10.5, cda: 0.37, crr: 0.005, margin: 1, wf: 0.7, mws: "", mwd: "", hrmax: "" };
   let cfg = Object.assign({}, DEF, store.get("kp_cfg", {}));
   let rawSegs = store.get("kp_segs", []);       // [{id,name,kom,dist,pts}]
   let segs = [];
@@ -535,6 +535,17 @@
     return { segs: order, from: { lat: fix.lat, lon: fix.lon } };
   }
   const stravaGet = async (path) => { if (!(window.__strava && window.__strava.connected())) throw new Error("Strava nicht verbunden"); return api(path, await window.__strava.token()); };
+  // Sprachansage (abschaltbar über „Ansagen“ im Menü); die letzten Ansagen bleiben zum Nachlesen
+  const said = [];
+  function say(t) {
+    said.push(t); if (said.length > 20) said.shift();
+    if (!store.get("kp_voice", true) || !window.speechSynthesis) return;
+    try { const u = new SpeechSynthesisUtterance(t); u.lang = "de-DE"; u.rate = 1.1; speechSynthesis.speak(u); } catch (e) { /* ohne Sprachausgabe geht es stumm weiter */ }
+  }
+  // Trainingszonen: Leistung in % der FTP, Puls in % des Maximalpulses
+  const PZ = [[55, "Z1 · Erholung"], [75, "Z2 · Grundlage"], [90, "Z3 · Tempo"], [105, "Z4 · Schwelle"], [120, "Z5 · VO2max"], [1e9, "Z6 · Anaerob"]];
+  const HZ = [[60, "Z1"], [70, "Z2"], [80, "Z3"], [90, "Z4"], [1e9, "Z5"]];
+  const zone = (v, ref, tab) => { if (v == null || !(ref > 0)) return null; const q = v / ref * 100, i = tab.findIndex((z) => q < z[0]); return { i: i + 1, name: tab[i][1] }; };
   const fmtDist = (m) => (m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1).replace(".", ",") + " km" : Math.round(m / 10) * 10 + " m");
   // Die nächsten Segmente nach Entfernung zum Start (ohne das aktuelle)
   function upcoming(skip, n) {
@@ -599,6 +610,10 @@
       out.sub = `${(sec.g * 100).toFixed(1)} % Steigung · ${(vS * 3.6).toFixed(1)} km/h`;
       out.delta = el - planTimeAt(S.prog);
       out.rest = seg.total - S.prog;
+      // Ansagen im Segment: Start, alle 15 s der Stand zum Plan, 200 m vor dem Ziel – damit der Blick auf der Straße bleibt
+      if (S.sayT0 !== S.t0) { S.sayT0 = S.t0; S.sayAt = el; S.say200 = false; say(`Segment gestartet. Ziel ${Math.round(out.target / 10) * 10} Watt`); }
+      else if (!S.say200 && out.rest <= 200 && seg.total > 400) { S.say200 = true; S.sayAt = el; say("Noch 200 Meter"); }
+      else if (el - S.sayAt >= 15 && out.rest > 120) { S.sayAt = el; const d = Math.round(out.delta); say(d >= 1 ? `${d} Sekunde${d === 1 ? "" : "n"} hinter Plan` : d <= -1 ? `${-d} Sekunde${d === -1 ? "" : "n"} vor Plan` : "Im Plan"); }
       out.name = seg.name;
       out.card = { badge: "Im Segment", when: [`${fmt(el)} von ${fmt(seg.kom)}`, " ", `→ Ziel ${fmt(Math.max(el, goal + out.delta))}`], info: segInfo(seg, r, e), seg };
       out.ist = blePower != null && now - bleAt < 5000 ? blePower : KP.estimatePower(vS, accS, sec, r, e);
@@ -915,6 +930,9 @@
     $("spd").textContent = (vS * 3.6).toFixed(1);
     $("dPow").textContent = p == null ? "–" : Math.round(p);
     $("dHr").textContent = h == null ? "–" : h;
+    const zp = zone(p, +cfg.ftp, PZ), zh = zone(h, +cfg.hrmax, HZ);
+    put("dPowLbl", zp ? zp.name : "Leistung"); $("dPowLbl").dataset.z = zp ? zp.i : "";
+    put("dHrLbl", zh ? `${zh.name} · ${Math.round(h / +cfg.hrmax * 100)} %` : "Puls"); $("dHrLbl").dataset.z = zh ? zh.i : "";
     $("dCad").textContent = c == null ? "–" : Math.round(c);
     $("dDist").textContent = (rec.dist / 1000).toFixed(2);
     $("dTime").textContent = hms(rec.mov);
@@ -1007,7 +1025,7 @@
       put("diagErr", errLog.length ? errLog.slice().reverse().map((x) => `${new Date(x.t).toLocaleString("de-DE")} · ${x.w}: ${x.m}${x.n ? ` (${x.n}×)` : ""}`).join("\n") : "Keine Fehler aufgezeichnet.");
     }
   }
-  const FIELDS = ["ftp", "weight", "bike", "cda", "crr", "margin", "wf", "mws", "mwd"];
+  const FIELDS = ["ftp", "weight", "bike", "cda", "crr", "margin", "wf", "mws", "mwd", "hrmax"];
   function fillForm() { FIELDS.forEach((f) => ($(f).value = cfg[f])); $("token").value = store.get("kp_token", ""); }
   function readForm() {
     FIELDS.forEach((f) => { const v = $(f).value.trim().replace(",", "."); cfg[f] = v === "" ? (f === "mws" || f === "mwd" ? "" : DEF[f]) : v; });
@@ -1077,6 +1095,6 @@
   }, { passive: true });
   // Kurze Betonung, wenn sich etwas Wichtiges ändert (Zielwert, Modus) – läuft als CSS-Animation, kostet keinen Dauerstrom
   function pulse(el) { if (!el) return; el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop"); }
-  window.__kp = { backupData, restore, bestDays, komRound, stravaGet, pulse, bleWhy, indoor: () => indoor, setIndoor, feedPower, onPower, powerCap, powerCurve, bestPowers, segBrief, awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
+  window.__kp = { said, backupData, restore, bestDays, komRound, stravaGet, pulse, bleWhy, indoor: () => indoor, setIndoor, feedPower, onPower, powerCap, powerCurve, bestPowers, segBrief, awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
     power: () => live(blePower, bleAt, nowFn()), store, show };
 })();

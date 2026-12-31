@@ -154,6 +154,8 @@ async function testKomSimulation(browser) {
     await menu(page);
     await page.click("#sim");
     await page.waitForFunction(() => window.__simDone, null, { timeout: 60000 });
+    const said = await page.evaluate(() => __kp.said.slice());
+    check("F46", "Ansagen im Segment: Start mit Ziel-Watt, Stand zum Plan, „Noch 200 Meter“", /^Segment gestartet\. Ziel \d+ Watt$/.test(said[0] || "") && said.some((t) => /Plan$/.test(t)) && said.includes("Noch 200 Meter"), said.join(" | "));
     const r = await page.evaluate(() => ({ result: __kp.S.result, kom: __kp.S.seg.kom, big: target.textContent, status: document.getElementById("status").textContent }));
     check("F8", `${raw.name.slice(0, 28)}${wind ? " bei 4 m/s Wind" : ""}: Ankunft 1 s unter KOM (±0,7 s)`, Math.abs(r.result - (r.kom - 1)) < 0.7 && /unterboten/.test(r.status), `${r.result.toFixed(2)} s, KOM ${r.kom} s`);
     await ctx.close();
@@ -714,7 +716,11 @@ async function testTraining(browser) {
   await offline(page, [[13, 52], [13.001, 52]]);
   await page.goto(URL);
   await menu(page);
-  await page.click("#ble"); await page.click("#bleHr"); await page.waitForTimeout(2200); await page.fill("#ftp", "250"); await page.click('#tabs button[data-v="train"]');
+  await page.click("#ble"); await page.click("#bleHr"); await page.waitForTimeout(2200); await page.fill("#ftp", "250"); await page.fill("#hrmax", "185"); await page.click('#tabs button[data-v="dash"]'); await page.waitForTimeout(1300);
+  const zn = await page.evaluate(() => [dPowLbl.textContent, dPowLbl.dataset.z, dHrLbl.textContent, dHrLbl.dataset.z]);
+  check("F47", "Daten-Reiter zeigt Leistungs- und Pulszone (300 W bei FTP 250 → Z6, 150 von 185 Schlägen → Z4)", zn[0] === "Z6 · Anaerob" && zn[1] === "6" && zn[2] === "Z4 · 81 %" && zn[3] === "4", zn.join(" / "));
+  await page.screenshot({ path: path.join(SHOTS, "daten-zonen.png") });
+  await page.click('#tabs button[data-v="train"]');
   // Eingebauter 12-Wochen-Plan
   const tp = await page.evaluate(() => { const t = __train.tp(), d0 = new Date(t[0].date + "T12:00"), tot = (w) => w.steps.reduce((a, x) => a + x.dur, 0);
     const wkH = []; for (let k = 1; k <= 12; k++) wkH.push(Math.round(t.filter((w) => w.wk === k && !w.opt).reduce((a, w) => a + tot(w), 0) / 360) / 10);

@@ -36,14 +36,28 @@
     vo3: ["VO2max 6×4", "Die härteste Einheit des Plans. Ausgeruht angehen.", [...WU2(), ...rpt(6, st(4, 112), st(4, 50)), ...CD()]],
     vo4: ["30/30-Intervalle", "30 Sekunden hart, 30 Sekunden locker: viel Zeit bei hoher Sauerstoffaufnahme, übt schnelles Erholen.",
       [...WU2(), ...rpt(3, ...rpt(8, st(0.5, 130), st(0.5, 50)), st(5, 50)), ...CD()]],
-    an1: ["KOM-Kraft 6×1 min", "Eine Minute voll: genau die Dauer vieler kurzer Segmente. Lange Pausen, damit jede Wiederholung sitzt.", [...WU2(), ...rpt(6, st(1, 150), st(4, 50)), ...CD(10)]],
-    an2: ["KOM-Kraft 8×1 min", "Zwei Wiederholungen mehr. Wenn die Leistung einbricht, lieber aufhören als schlecht weiterfahren.", [...WU2(), ...rpt(8, st(1, 150), st(4, 50)), ...CD(10)]],
+    t2: ["2-Minuten-Test", "Dein Maßstab für KOMs: zwei Minuten alles geben. Der Schnitt ist deine 2-Minuten-Leistung – danach richten sich die harten Intervalle. Die ersten 30 Sekunden nicht überziehen.",
+      [...WU2(), st(5, 60), fr(2, "alles geben – gleichmäßig hart, am Ende nichts übrig lassen", true), st(10, 50, 50, "ausrollen, ganz locker"), st(45, 60, 70, "ruhige Grundlage"), ...CD(8)]],
+    an2a: ["2-Minuten-Aufbau 5×2", "Zwei Minuten deutlich über der Schwelle: genau die Dauer deiner KOM-Segmente. Noch nicht voll – jede Wiederholung gleich stark.",
+      [...WU2(), ...rpt(5, st(2, 135), st(4, 50)), st(10, 60, 68), ...CD(10)]],
+    an2b: ["2-Minuten-Aufbau 6×2", "Eine Wiederholung mehr, etwas härter. Die letzte soll so gut sein wie die erste.",
+      [...WU2(), ...rpt(6, st(2, 135, 140), st(4, 50)), st(10, 60, 68), ...CD(10)]],
+    an2c: ["2-Minuten-Aufbau 2×(4×2)", "Kürzere Pausen: der Körper lernt, mit viel Laktat weiterzufahren. Zwischen den Sätzen richtig erholen.",
+      [...WU2(), ...rpt(2, ...rpt(4, st(2, 140), st(3, 50)), st(6, 50)), st(10, 60, 68), ...CD(10)]],
+    an3a: ["KOM-Tempo 5×2", "Jetzt im KOM-Tempo: zwei Minuten fast voll, lange Pausen. Qualität vor Menge – bricht die Leistung ein, aufhören.",
+      [...WU2(), ...rpt(5, st(2, 150), st(6, 50)), st(10, 60, 68), ...CD(10)]],
+    an3b: ["KOM-Tempo 6×2", "Eine Wiederholung mehr im KOM-Tempo. Die härteste Einheit des Plans – ausgeruht angehen.",
+      [...WU2(), ...rpt(6, st(2, 150), st(6, 50)), st(10, 60, 68), ...CD(10)]],
+    an3c: ["KOM-Tempo 4×2 scharf", "Weniger Wiederholungen, dafür härter und mit voller Erholung: so fühlt sich der KOM-Versuch an.",
+      [...WU2(), ...rpt(4, st(2, 155), st(8, 50)), st(10, 60, 68), ...CD(10)]],
+    lac: ["Laktat-Härte 3×(3×1)", "Eine Minute sehr hart, nur eine Minute Pause: trainiert die zweite Hälfte eines Segments, wenn die Beine brennen.",
+      [...WU2(), ...rpt(3, ...rpt(3, st(1, 160), st(1, 50)), st(6, 50)), st(10, 60, 68), ...CD(10)]],
+    kom2: ["KOM-Probe 3×2 voll", "Generalprobe: dreimal zwei Minuten alles, mit zehn Minuten Pause – wie drei Segmente an einem Tag. Fahr sie wie einen echten Versuch.",
+      [...WU2(), ...rpt(3, fr(2, "voll – wie ein KOM-Versuch"), st(10, 50, 55, "locker erholen")), st(10, 60, 68), ...CD(10)]],
     spr: ["Sprints 8×15 s", "Kurze Antritte aus ruhiger Fahrt: Spitzenleistung für den Anfang und das Ende eines Segments.",
       [...WU(), ...rpt(8, fr(0.25, "Sprint! Voll antreten"), st(4.75, 55, 62, "locker rollen")), st(10, 62, 68), ...CD()]],
     gaspr: ["Grundlage 2:30 h mit Antritten", "Lange Fahrt, dazwischen sechs kurze Antritte – so bleibt die Spritzigkeit auch müde erhalten.",
       [rp(10, 45, 65), st(30, 60, 70), ...rpt(6, fr(0.25, "Sprint! Voll antreten"), st(9.75, 60, 70)), st(42, 60, 70), ...CD(8)]],
-    kom: ["KOM-Probe", "Wie ein Segment-Tag: zwei lange und vier kurze Angriffe mit voller Erholung dazwischen.",
-      [...WU2(), ...rpt(2, st(5, 110), st(6, 50)), ...rpt(4, st(1, 150), st(4, 50)), st(10, 60, 68), ...CD()]],
     hunt: ["KOM-Jagd", "Freie Ausfahrt: Such dir auf der Karte zwei oder drei machbare KOMs und greif sie ausgeruht an. Dazwischen locker.",
       [rp(15, 45, 70), fr(90, "frei – KOMs angreifen, dazwischen locker"), ...CD(10)]],
   };
@@ -56,13 +70,14 @@
     ga180: ["Grundlage Rolle 1:45 h", "Die längste Einheit auf der Rolle. Ventilator an, Flasche in Reichweite.", roll(105, 3, 12)],
     gaspr: ["Grundlage Rolle 1:30 h mit Antritten", "Ausdauer mit sechs kurzen Antritten.",
       [rp(10, 45, 65), st(15, 62, 70), ...rpt(6, fr(0.25, "Sprint! Voll antreten"), st(7.75, 62, 70)), st(9, 62, 70), ...CD(8)]],
-    hunt: ["KOM-Probe auf der Rolle", "Statt der KOM-Jagd draußen: zwei lange und vier kurze Angriffe mit voller Erholung.", LIB.kom[2]],
+    hunt: ["KOM-Probe auf der Rolle", "Statt der KOM-Jagd draußen: dreimal zwei Minuten voll, mit langer Pause.", LIB.kom2[2]],
   };
-  const PHASES = ["Grundlage", "Aufbau", "KOM-Schärfe"];
+  // Ziel: KOMs von rund zwei Minuten. Block 1 legt Ausdauer und Sauerstoffaufnahme, Block 2 baut die 2-Minuten-Leistung auf, Block 3 schärft sie im KOM-Tempo.
+  const PHASES = ["Grundlage & Motor", "2-Minuten-Aufbau", "KOM-Schärfe"];
   // je Woche: Dienstag, Donnerstag, Samstag, Sonntag (freiwillig)
-  const WEEKS = [["cad", "test", "ga120", "rec"], ["ss1", "cad", "ga150", "rec"], ["ss2", "spr", "ga180", "rec"], ["rec", "ss1", "ga120", null],
-    ["thr1", "ss3", "ga150", "rec"], ["vo1", "thr2", "ga180", "rec"], ["vo2", "thr3", "ga180", "rec"], ["rec", "test", "ga120", null],
-    ["vo3", "an1", "ga150", "rec"], ["vo4", "an2", "gaspr", "ga90"], ["vo3", "kom", "hunt", "rec"], ["rec", "spr", "test", "hunt"]];
+  const WEEKS = [["cad", "test", "t2", "rec"], ["vo1", "ss1", "ga150", "rec"], ["vo2", "spr", "ga180", "rec"], ["rec", "ss1", "ga120", null],
+    ["an2a", "thr1", "ga150", "rec"], ["an2b", "vo2", "ga180", "rec"], ["an2c", "vo4", "gaspr", "rec"], ["rec", "t2", "ga120", null],
+    ["an3a", "lac", "ga120", "rec"], ["an3b", "kom2", "hunt", "rec"], ["an3c", "spr", "hunt", "rec"], ["rec", "spr", "t2", "hunt"]];
   function planStart() {     // erster Montag im Januar; ab Juli zählt schon der nächste Winter
     const now = new Date(), d = new Date(now.getFullYear() + (now.getMonth() >= 6 ? 1 : 0), 0, 1, 12);
     while (d.getDay() !== 1) d.setDate(d.getDate() + 1);
@@ -80,7 +95,7 @@
     }));
     return out;
   }
-  const TPV = 2;
+  const TPV = 3;
   let tp = kp.store.get("kp_tp", null);
   if (kp.store.get("kp_tpv", 0) !== TPV) {      // neu anlegen oder auf den neuen Stand bringen; Termine und Erledigtes bleiben
     if (!Array.isArray(tp) && !kp.store.get("kp_tpv", 0)) tp = buildPlan(planStart());
@@ -91,8 +106,12 @@
   const find = (id) => plan.find((w) => w.id === id) || tp.find((w) => w.id === id);
   // Auf der Rolle gilt für manche Einheiten eine eigene Fassung
   // … und eine erleichterte Einheit (Vorschlag bei Ermüdung) fährt mit gesenkten Vorgaben
+  let p2 = +kp.store.get("kp_p2", 0) || 0;       // gemessene 2-Minuten-Leistung (draußen), 0 = noch kein Test
   const eff = (w, alt) => {
     let o = w && w.alt && (alt == null ? kp.indoor() : alt) ? Object.assign({}, w, w.alt) : w;
+    // harte Intervalle (ab 130 % der FTP) richten sich nach der gemessenen 2-Minuten-Leistung, sobald es eine gibt
+    const k = p2 ? Math.min(1.25, Math.max(0.8, p2 / (1.6 * ftpOut()))) : 1;
+    if (o && k !== 1 && o.steps.some((x) => !x.free && !x.abs && x.a >= 1.3)) o = Object.assign({}, o, { steps: o.steps.map((x) => (!x.free && !x.abs && x.a >= 1.3 ? Object.assign({}, x, { a: x.a * k, b: x.b * k }) : x)) });
     if (o && o.ease) o = Object.assign({}, o, { steps: o.steps.map((x) => (x.free || x.abs ? x : Object.assign({}, x, { a: x.a * o.ease, b: x.b * o.ease }))) });
     return o;
   };
@@ -355,7 +374,7 @@
       const first = tp.reduce((a, w) => (w.date < a ? w.date : a), tp[0].date), mon = day(first); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7));
       const curWk = Math.floor((day(td) - mon) / (7 * 86400000)) + 1, nWk = Math.max(...tp.map((w) => w.wk)), done = tp.filter((w) => w.done && !w.skip).length;
       $("planInfo").textContent = (curWk < 1 ? `Startet am ${mon.toLocaleDateString("de-DE", { day: "numeric", month: "long" })}` : curWk > nWk ? "Plan abgeschlossen" : `Woche ${curWk} von ${nWk} · ${PHASES[Math.floor((curWk - 1) / 4)]}`)
-        + ` · ${done} von ${tp.length} Einheiten erledigt · berechnet mit FTP ${ftpOut()} W` + (kp.indoor() ? `, auf der Rolle ${ftp()} W (${inPct} %)` : "");
+        + ` · ${done} von ${tp.length} Einheiten erledigt · berechnet mit FTP ${ftpOut()} W` + (p2 ? ` und 2-Minuten-Leistung ${p2} W` : "") + (kp.indoor() ? `, auf der Rolle ${ftp()} W (${inPct} %)` : "");
       const show = openWk || Math.min(nWk, Math.max(1, curWk));
       for (let k = 1; k <= nWk; k++) {
         const ws = tp.filter((w) => w.wk === k); if (!ws.length) continue;
@@ -408,6 +427,7 @@
       save(); speak("Training geschafft");
     }
     const roll = !!(run && run.alt), raw = completed && run.tn >= 600 ? 0.95 * run.ts / run.tn : 0, test = Math.round(roll ? raw / (inPct / 100) : raw);
+    const t2 = completed && run.tn >= 100 && run.tn < 600 ? Math.round((run.ts / run.tn) / (roll ? inPct / 100 : 1)) : 0;
     run = null; kp.store.set("kp_run", null); T.at = 0; ergSet(null);
     render(); renderList();
     if (w && completed) msg(`„${w.name}“ erledigt.` + (w.result ? ` Ø ${w.result.avg} W bei Ziel ${w.result.target} W.` : ""), "ok");
@@ -416,6 +436,8 @@
       fb.style.display = ""; fb.textContent = `FTP auf ${test} W setzen`;
       fb.onclick = () => { $("ftp").value = test; $("ftp").dispatchEvent(new Event("change")); fb.style.display = "none"; msg(`FTP ist jetzt ${test} W. Alle Einheiten rechnen damit.`, "ok"); renderList(); }; }
     else fb.style.display = "none";
+    if (t2 > 150 && t2 < 1200) { p2 = t2; kp.store.set("kp_p2", p2); renderList();
+      msg(`2-Minuten-Test geschafft: Ø ${t2} W` + (roll ? " (auf draußen umgerechnet)" : "") + ` – das sind ${Math.round(t2 / ftpOut() * 100)} % deiner FTP. Die harten Intervalle richten sich jetzt danach.`, "ok"); }
   }
   function next() {
     const w = cur();
@@ -537,5 +559,5 @@
   if (run) run.paused = true;       // nach Neuladen: pausiert fortsetzen
   renderList(); render();
   kp.awake.push(() => !!run && !run.paused);
-  window.__train = { sync, match, form, advice: () => advice(today()), acts: () => acts, erg: () => T, parseText, parseZwo, add, start, tp: () => tp, plan: () => plan, run: () => run, watts };
+  window.__train = { eff, p2: () => p2, sync, match, form, advice: () => advice(today()), acts: () => acts, erg: () => T, parseText, parseZwo, add, start, tp: () => tp, plan: () => plan, run: () => run, watts };
 })();

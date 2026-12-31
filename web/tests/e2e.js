@@ -742,7 +742,7 @@ async function testTraining(browser) {
     return { n: t.length, kinds: new Set(t.map((w) => w.name)).size, dow: d0.getDay(), month: d0.getMonth(), dom: d0.getDate(), wkH, why: t.every((w) => w.why && w.steps.length && tot(w) >= 2700),
       max: Math.max(...t.flatMap((w) => w.steps.filter((x) => !x.free).map((x) => x.b))), weeks: document.querySelectorAll("#planWeeks details.week").length, open: document.querySelectorAll("#planWeeks details[open] .wk").length,
       next: planNext.textContent, info: planInfo.textContent, thr: __train.watts(t.find((w) => w.name === "Schwelle 4×8").steps[10], 0) }; });
-  check("F36", "12-Wochen-Plan ab dem ersten Dienstag im Januar: 46 Einheiten, über 20 verschiedene, jede mit Begründung", tp.n === 46 && tp.kinds >= 20 && tp.dow === 2 && tp.month === 0 && tp.dom <= 8 && tp.why && tp.max === 1.5, `${tp.n} Einheiten, ${tp.kinds} Arten, Start ${tp.dom}.1.`);
+  check("F36", "12-Wochen-Plan ab dem ersten Dienstag im Januar: 46 Einheiten, über 20 verschiedene, jede mit Begründung", tp.n === 46 && tp.kinds >= 20 && tp.dow === 2 && tp.month === 0 && tp.dom <= 8 && tp.why && tp.max === 1.6, `${tp.n} Einheiten, ${tp.kinds} Arten, Start ${tp.dom}.1.`);
   check("F36", "Belastung steigt je Block und fällt in jeder vierten Woche (Erholung)", tp.wkH[1] > tp.wkH[0] && tp.wkH[2] > tp.wkH[1] && tp.wkH[3] < tp.wkH[2] && tp.wkH[7] < tp.wkH[6] && tp.wkH[11] < tp.wkH[10] && Math.max(...tp.wkH) <= 6, tp.wkH.join(" · ") + " h");
   check("F36", "Trainings-Reiter: nächste Einheit oben, Plan nach Wochen gegliedert, Watt aus der FTP (Schwelle = 250 W)", tp.weeks === 12 && tp.open >= 3 && /Als Nächstes|Heute dran|Morgen dran/.test(tp.next) && /Trittfrequenz/.test(tp.next) && /FTP 250 W/.test(tp.info) && tp.thr === 250, tp.info);
   await page.screenshot({ path: path.join(SHOTS, "training-plan.png") });
@@ -753,6 +753,16 @@ async function testTraining(browser) {
   await page.click("#ftpSet").catch(() => {});
   check("F36", "FTP-Test schlägt 95 % des 20-Minuten-Schnitts als neue FTP vor und übernimmt sie auf Knopfdruck", ft.done && /neue FTP 285 W/.test(ft.msg) && ft.btn === "FTP auf 285 W setzen" && await page.evaluate(() => +__kp.cfg().ftp === 285 && /FTP 285 W/.test(planInfo.textContent)), ft.msg);
   await page.evaluate(() => { window.__wkSpeed = 1; if (__kp.rec().on) __kp.recToggle(); __kp.discardRide && 0; ftp.value = 250; ftp.dispatchEvent(new Event("change")); document.querySelectorAll("#train details.sec").forEach((d) => { d.open = true; }); });
+  // Ausrichtung auf 2-Minuten-KOMs: Test misst die 2-Minuten-Leistung, harte Intervalle richten sich danach
+  const k0 = await page.evaluate(() => { const t = __train.tp(), w = t.find((x) => x.name === "KOM-Tempo 5×2"), i = w.steps.findIndex((x) => x.a === 1.5);
+    return { phases: [...new Set([...document.querySelectorAll("#planWeeks summary span")].map((x) => x.textContent.split(" · ")[1]))], n2: t.filter((x) => x.steps.some((y) => !y.free && y.dur === 120 && y.a >= 1.3)).length, tests: t.filter((x) => x.name === "2-Minuten-Test").map((x) => x.wk), before: Math.round(__train.eff(w, false).steps[i].a * 250), i, id: w.id }; });
+  await page.evaluate(() => { window.__wkSpeed = 120; __train.start(__train.tp().find((w) => w.name === "2-Minuten-Test").id); });
+  await page.waitForFunction(() => !__train.run(), null, { timeout: 20000 }).catch(() => {});
+  await page.waitForFunction(() => !__train.run(), null, { timeout: 60000 }).catch(() => {});
+  const k1 = await page.evaluate(([id, i]) => { window.__wkSpeed = 1; if (__kp.rec().on) __kp.recToggle(); return { msg: planMsg.textContent, p2: __train.p2(), after: Math.round(__train.eff(__train.tp().find((x) => x.id === id), false).steps[i].a * 250), info: planInfo.textContent }; }, [k0.id, k0.i]);
+  check("F51", "Plan zielt auf 2-Minuten-KOMs: drei Blöcke, mindestens sechs Einheiten mit 2-Minuten-Intervallen, 2-Minuten-Test in Woche 1, 8 und 12", k0.phases.join("|") === "Grundlage & Motor|2-Minuten-Aufbau|KOM-Schärfe" && k0.n2 >= 6 && k0.tests.join() === "1,8,12", `${k0.phases.join(", ")} · ${k0.n2} Einheiten · Tests in Woche ${k0.tests.join(", ")}`);
+  check("F51", "2-Minuten-Test misst die Leistung (300 W); KOM-Intervalle richten sich danach (375 W → 300 W, höchstens 20 % Abweichung)", k1.p2 === 300 && /2-Minuten-Test geschafft: Ø 300 W/.test(k1.msg) && k0.before === 375 && k1.after === 300 && /2-Minuten-Leistung 300 W/.test(k1.info), k1.msg);
+  await page.evaluate(() => { localStorage.removeItem("kp_p2"); });
   const d1 = await page.evaluate(() => __train.tp()[5].date); page.once("dialog", (d) => d.accept());
   await page.click("#tpShift");
   check("F36", "Plan lässt sich um eine Woche verschieben; Erledigtes bleibt stehen", await page.evaluate((d1) => { const t = __train.tp(), a = new Date(d1 + "T12:00"); a.setDate(a.getDate() + 7); return new Date(t[5].date + "T12:00").getTime() === a.getTime() && !!t.find((w) => w.done); }, d1));

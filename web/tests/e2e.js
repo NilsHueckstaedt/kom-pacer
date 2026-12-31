@@ -541,6 +541,8 @@ async function testIndoor(browser) {
   await page.evaluate(() => { __trainer.watts = 0; }); await page.waitForTimeout(10000);
   const n1 = await page.evaluate(() => __kp.rec().samples.length); await page.waitForTimeout(2000);
   check("F37", "Ohne Tritt pausiert die Aufzeichnung von selbst", await page.evaluate((n1) => __kp.rec().samples.length === n1, n1));
+  const why = await page.evaluate(() => [__kp.bleWhy(new Error("2")), __kp.bleWhy(new Error("GATT Server is disconnected"))]);
+  check("N7", "Bluetooth gesperrt oder aus: verständlicher Hinweis statt einer bloßen Zahl", /Einstellungen → Bluetooth/.test(why[0]) && /Meldung: 2/.test(why[0]) && why[1] === "Verbindung nicht möglich: GATT Server is disconnected", why[0].slice(0, 60));
   check("N5", "Keine Skriptfehler", page.errs.length === 0, page.errs.join("; "));
   await ctx.close();
 }

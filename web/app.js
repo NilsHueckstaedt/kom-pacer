@@ -715,7 +715,15 @@
         hint.textContent = label + " getrennt.";
       });
       await attach();
-    } catch (e) { hint.textContent = "Verbindung nicht möglich: " + (e.message || e); }
+    } catch (e) { hint.textContent = bleWhy(e); }
+  }
+  // Fehlermeldungen von Bluefy und iOS sind oft nur eine Zahl – in etwas Brauchbares übersetzen
+  function bleWhy(e) {
+    const m = String((e && e.message) || e || "");
+    if (e && e.name === "NotFoundError" || /cancel|abgebrochen/i.test(m)) return "Abgebrochen – kein Gerät gewählt.";
+    if (/^\d+$/.test(m.trim()) || /not enabled|not available|unavailable|powered off|unauthorized|permission|denied/i.test(m))
+      return "Bluetooth ist für diese App nicht verfügbar. Prüfe am iPhone: Einstellungen → Bluetooth ist an, und unter Einstellungen → Datenschutz & Sicherheit → Bluetooth ist " + (window.__native ? "KOM Pacer" : "Bluefy") + " erlaubt. Danach die App ganz schließen und neu öffnen." + (m ? " (Meldung: " + m + ")" : "");
+    return "Verbindung nicht möglich: " + m;
   }
   const connectBle = () => bleConnect("cycling_power", "cycling_power_measurement", onPower, "bleHint", "Powermeter");
   const connectHr = () => bleConnect("heart_rate", "heart_rate_measurement", onHr, "hrHint", "Pulsgurt");
@@ -972,6 +980,6 @@
       toast("Neue Version verfügbar – hier tippen zum Aktualisieren.", () => { flush(); location.reload(); });
     });
   }
-  window.__kp = { indoor: () => indoor, setIndoor, feedPower, onPower, powerCap, powerCurve, bestPowers, segBrief, awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
+  window.__kp = { bleWhy, indoor: () => indoor, setIndoor, feedPower, onPower, powerCap, powerCurve, bestPowers, segBrief, awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
     power: () => live(blePower, bleAt, nowFn()), store, show };
 })();

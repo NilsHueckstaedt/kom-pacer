@@ -487,6 +487,54 @@
       src: pcap.real ? `Dein Maximum: Bestwert über ${fmt(t)} aus ${pcap.n} Fahrten mit Powermeter (letzte ${PC_DAYS} Tage).` : `Dein Maximum über ${fmt(t)} ist aus der FTP geschätzt – Bestleistungen aus Strava liegen noch nicht vor.`,
       lat: seg.lat[0], lon: seg.lon[0] };
   }
+  // Bester Zeitpunkt für ein Segment: Windvorhersage der nächsten Tage, je Tag die Stunde mit dem meisten Rückenwind (7–20 Uhr)
+  const fcCache = {};
+  async function bestDays(seg) {
+    const key = seg.lat[0].toFixed(1) + "," + seg.lon[0].toFixed(1), now = Date.now();
+    let fc = fcCache[key];
+    if (!fc || now - fc.t > 3600000) {
+      const j = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${seg.lat[0].toFixed(3)}&longitude=${seg.lon[0].toFixed(3)}` +
+        "&hourly=wind_speed_10m,wind_direction_10m,temperature_2m,precipitation_probability&wind_speed_unit=ms&forecast_days=6&timezone=auto")).json();
+      if (!j || !j.hourly || !j.hourly.time) throw new Error("keine Vorhersage");
+      fc = fcCache[key] = { t: now, h: j.hourly };
+    }
+    const r = rider(), h = fc.h, days = {}, cur = new Date(now - 3600000).toISOString().slice(0, 13);
+    const hwAt = (ws, wd) => { let x = 0; for (const c of seg.secs) x += KP.headwind(ws, wd, c.b, r.windFactor) * c.L; return x / seg.total; };
+    for (let i = 0; i < h.time.length; i++) {
+      const t = h.time[i], hour = +t.slice(11, 13), ws = h.wind_speed_10m[i], wd = h.wind_direction_10m[i];
+      if (hour < 7 || hour > 20 || ws == null || wd == null) continue;
+      const loc = new Date(t); if (loc.getTime() < now - 3600000) continue;
+      const hw = hwAt(ws, wd), d = t.slice(0, 10);
+      if (!days[d] || hw < days[d].hw) days[d] = { date: d, hour, hw, ws, wd, tc: h.temperature_2m[i], rain: h.precipitation_probability ? h.precipitation_probability[i] : null };
+    }
+    const t = Math.max(5, seg.kom - +cfg.margin), cap = powerCap(t).w, td = new Date(now).toLocaleDateString("sv");
+    const out = Object.values(days).sort((a, b) => a.date.localeCompare(b.date)).map((d) => {
+      const need = KP.requiredPower(t, seg, 0, seg.total / seg.kom, r, { ws: d.ws, wd: d.wd, tc: d.tc == null ? 12 : d.tc, pr: 1013 });
+      const dt = new Date(d.date + "T12:00");
+      return Object.assign(d, { need: Math.round(need), pct: Math.round(need / cap * 100),
+        label: (d.date === td ? "Heute" : dt.toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "numeric" })) + ` · ${d.hour} Uhr`,
+        wind: Math.abs(d.hw) < 0.3 ? "kaum Wind" : (d.hw > 0 ? "Gegenwind " : "Rückenwind ") + Math.abs(d.hw).toFixed(1).replace(".", ",") });
+    });
+    const best = out.reduce((a, b) => (!a || b.need < a.need ? b : a), null);
+    if (best) best.best = true;
+    return out;
+  }
+  // KOM-Runde: bis zu drei machbare Segmente in der Nähe, die leichtesten zuerst gewählt, dann in sinnvoller Reihenfolge abgefahren
+  function komRound(maxKm) {
+    if (!fix) return { segs: [], why: "Noch kein GPS-Signal." };
+    const R = (maxKm || 12) * 1000, near = segs.filter((x) => KP.haversine(fix.lat, fix.lon, x.lat[0], x.lon[0]) < R);
+    if (!near.length) return { segs: [], why: segs.length ? `Im Umkreis von ${maxKm || 12} km ist kein geladenes Segment.` : "Noch keine Segmente geladen – Strava verbinden, dann kommen sie von selbst." };
+    const cand = near.map((x) => ({ seg: x, b: segBrief(x) })).filter((x) => x.b.pct <= 100).sort((a, b) => a.b.pct - b.b.pct).slice(0, 3);
+    if (!cand.length) return { segs: [], why: `Von ${near.length} Segmenten in der Nähe ist beim heutigen Wind keines machbar.` };
+    // Reihenfolge: immer das Segment, dessen Start dem letzten Punkt am nächsten liegt
+    const order = []; let at = { lat: fix.lat, lon: fix.lon }; const left = cand.slice();
+    while (left.length) {
+      left.sort((a, b) => KP.haversine(at.lat, at.lon, a.seg.lat[0], a.seg.lon[0]) - KP.haversine(at.lat, at.lon, b.seg.lat[0], b.seg.lon[0]));
+      const n = left.shift(), L = n.seg.lat.length - 1; order.push(n); at = { lat: n.seg.lat[L], lon: n.seg.lon[L] };
+    }
+    return { segs: order, from: { lat: fix.lat, lon: fix.lon } };
+  }
+  const stravaGet = async (path) => { if (!(window.__strava && window.__strava.connected())) throw new Error("Strava nicht verbunden"); return api(path, await window.__strava.token()); };
   const fmtDist = (m) => (m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1).replace(".", ",") + " km" : Math.round(m / 10) * 10 + " m");
   // Die nächsten Segmente nach Entfernung zum Start (ohne das aktuelle)
   function upcoming(skip, n) {
@@ -986,7 +1034,7 @@
   let sw = null;
   $("views").addEventListener("touchstart", (e) => {
     const t = e.touches[0];
-    sw = e.touches.length === 1 && curView !== "map-view" && !e.target.closest("input, textarea, select, .leaflet-container") && S.state !== 1 && !$("train").classList.contains("run") ? { x: t.clientX, y: t.clientY, t: Date.now() } : null;
+    sw = e.touches.length === 1 && curView !== "map-view" && !e.target.closest("input, textarea, select, .leaflet-container, .chart") && S.state !== 1 && !$("train").classList.contains("run") ? { x: t.clientX, y: t.clientY, t: Date.now() } : null;
   }, { passive: true });
   $("views").addEventListener("touchend", (e) => {
     if (!sw) return;
@@ -997,6 +1045,6 @@
   }, { passive: true });
   // Kurze Betonung, wenn sich etwas Wichtiges ändert (Zielwert, Modus) – läuft als CSS-Animation, kostet keinen Dauerstrom
   function pulse(el) { if (!el) return; el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop"); }
-  window.__kp = { pulse, bleWhy, indoor: () => indoor, setIndoor, feedPower, onPower, powerCap, powerCurve, bestPowers, segBrief, awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
+  window.__kp = { bestDays, komRound, stravaGet, pulse, bleWhy, indoor: () => indoor, setIndoor, feedPower, onPower, powerCap, powerCurve, bestPowers, segBrief, awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
     power: () => live(blePower, bleAt, nowFn()), store, show };
 })();

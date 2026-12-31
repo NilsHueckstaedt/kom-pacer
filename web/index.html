@@ -413,6 +413,52 @@
   @keyframes grow { from { transform:scaleY(.2); opacity:0; } to { transform:none; opacity:1; } }
   .wk .prof { margin-top:10px; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation:none !important; transition:none !important; } }
+
+  /* Segment-Blatt: Tagesliste und zweiter Knopf */
+  .segPop button.ghost { background:var(--fill); color:var(--accent); font-weight:400; }
+  .segPop .days { margin-top:8px; }
+  .segPop .day { display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,1.3fr) auto; gap:8px; align-items:baseline; padding:7px 0; border-top:.5px solid var(--line); font-size:14px; animation:rise .3s var(--ease) both; }
+  .segPop .day span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .segPop .day span + span { color:var(--dim); font-size:13px; }
+  .segPop .day b { font-variant-numeric:tabular-nums; font-weight:600; }
+  .segPop .day.best span:first-child { font-weight:600; } .segPop .day.best b { color:var(--grn); }
+  #segSheet { max-height:62vh; overflow-y:auto; }
+
+  /* Vorschlag im Plan */
+  #planAdvice { padding:16px; margin-bottom:12px; }
+  #planAdvice b { font-size:13px; color:var(--accent); font-weight:600; }
+  #planAdvice p { margin:4px 0 12px; font-size:16px; line-height:1.35; }
+  #planAdvice .row { display:flex; gap:8px; }
+  #planAdvice button { flex:1; border:0; border-radius:12px; padding:11px 8px; font:inherit; font-size:15px; font-weight:600; }
+  #planAdvice .go { background:var(--accent); color:var(--accent-fg); } #planAdvice .later { background:var(--fill); color:var(--accent); font-weight:400; flex:0 0 auto; padding:11px 16px; }
+  /* Formkurve: zwei Reihen in fester Farbfolge, Texte in Textfarbe */
+  :root { --s1:#257de0; --s2:#f47230; }
+  :root.dark { --s1:#338ced; --s2:#e76624; }
+  @media (prefers-color-scheme: dark) { :root { --s1:#338ced; --s2:#e76624; } }
+  #formBox { padding:16px; }
+  #formBox > .hint { margin:0; padding:0; }
+  #formBox .tiles { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:14px; }
+  #formBox .tile { display:flex; flex-direction:column; min-width:0; }
+  #formBox .tile b { font-size:30px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.1; }
+  #formBox .tile span { font-size:14px; } #formBox .tile small { font-size:12px; color:var(--dim); }
+  .chart { position:relative; touch-action:pan-y; }
+  .chart svg { display:block; width:100%; height:auto; overflow:visible; }
+  .chart .grid { stroke:var(--line); stroke-width:1; } .chart .ax { fill:var(--dim); font-size:10px; }
+  .chart .ln { fill:none; stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
+  .chart .s1 { stroke:var(--s1); } .chart .s2 { stroke:var(--s2); }
+  .chart .dot { stroke:var(--card); stroke-width:2; } .chart .dot.s1 { fill:var(--s1); } .chart .dot.s2 { fill:var(--s2); }
+  .chart .end { fill:var(--fg); font-size:11px; font-weight:600; } .chart .hair { stroke:var(--dim); stroke-width:1; }
+  .chart .legend { display:flex; gap:14px; font-size:13px; margin-bottom:6px; }
+  .chart .legend i { display:inline-block; width:14px; height:3px; border-radius:2px; margin-right:6px; vertical-align:middle; }
+  .chart .legend i.s1 { background:var(--s1); } .chart .legend i.s2 { background:var(--s2); }
+  .chart .tip { font-size:12px; line-height:1.35; min-height:33px; }
+  .chart .tip b { display:block; font-weight:600; } .chart .tip span { color:var(--dim); }
+  #formBox details.tbl { margin-top:8px; font-size:14px; } #formBox details.tbl summary { color:var(--accent); padding:6px 0; list-style:none; }
+  #formBox details.tbl summary::-webkit-details-marker { display:none; }
+  #formBox table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  #formBox th { font-weight:400; color:var(--dim); font-size:12px; text-align:right; padding:4px 0; } #formBox td { text-align:right; padding:5px 0; border-top:.5px solid var(--line); }
+  #formBox th:first-child, #formBox td:first-child { text-align:left; }
+  #formBox details.tbl + .hint { margin:8px 0 0; padding:0; }
 </style>
 </head>
 <body>
@@ -436,6 +482,8 @@
   <div id="mapBtns">
     <button class="fab" id="radarBtn" aria-label="Regenradar">
       <svg viewBox="0 0 24 24"><path d="M7 15a4 4 0 010-8 5 5 0 019.6-1.3A4.5 4.5 0 0117 15z"/><path d="M8 19l1-2M12 20l1-2M16 19l1-2"/></svg></button>
+    <button class="fab" id="roundBtn" aria-label="KOM-Runde vorschlagen">
+      <svg viewBox="0 0 24 24"><path d="M4 18h16M4 18L3 8l5 4 4-7 4 7 5-4-1 10"/></svg></button>
     <button class="fab" id="gpxBtn" aria-label="Route aus GPX-Datei laden">
       <svg viewBox="0 0 24 24"><path d="M5 19c0-6 4-4 4-9a3 3 0 10-6 0"/><circle cx="18" cy="6" r="2.5"/><path d="M18 8.5c0 5-6 4-6 10.500"/></svg></button>
     <button class="fab" id="locBtn" aria-label="Auf meine Position zentrieren">
@@ -518,6 +566,7 @@
     <button class="btn primary" id="ftpSet" style="display:none"></button>
     <label class="switch card" id="indoorRow">Auf der Rolle fahren <input type="checkbox" id="indoor"></label>
     <p class="hint" id="indoorHint">Ohne GPS: Tempo und Strecke kommen aus der Leistung. Die Wattvorgaben sinken, lange Ausfahrten werden durch kürzere Rollen-Einheiten ersetzt.</p>
+    <div id="planAdvice" class="card" style="display:none"></div>
     <div id="planNext"></div>
 
     <div id="planHead">
@@ -525,6 +574,9 @@
       <p class="hint" id="planInfo"></p>
     </div>
     <div id="planWeeks"></div>
+
+    <h3 class="grp">Deine Form</h3>
+    <div id="formBox" class="card"></div>
 
     <h3 class="grp" id="ownHead">Eigene Trainings</h3>
     <div id="planList"></div>

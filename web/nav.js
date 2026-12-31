@@ -64,6 +64,19 @@
     for (const [v, l] of [[b.kmh, "Ø km/h nötig"], [b.need, "Ø Watt nötig"], [b.cap, "dein Maximum"]]) { const c = document.createElement("div"), n = document.createElement("b"), t = document.createElement("span"); n.textContent = v; t.textContent = l; c.append(n, t); g.append(c); }
     el("div", "verdict " + b.cls, `${b.verdict} (${b.pct} % deiner Leistung)`);
     el("div", "note", `Mit ${b.wind}. ${b.src}`);
+    // Bester Tag: Windvorhersage erst auf Wunsch laden
+    const bd = el("button", "ghost", "Wann ist der beste Tag?"), days = el("div", "days", "");
+    bd.onclick = async () => {
+      bd.disabled = true; bd.textContent = "Windvorhersage wird geladen …";
+      try {
+        const list = await kp.bestDays(seg); days.textContent = ""; bd.style.display = "none";
+        for (const d of list) { const r = document.createElement("div"), a = document.createElement("span"), w = document.createElement("span"), n = document.createElement("b");
+          r.className = "day" + (d.best ? " best" : ""); a.textContent = d.label; w.textContent = d.wind + (d.rain != null && d.rain >= 40 ? ` · Regen ${d.rain} %` : ""); n.textContent = d.need + " W";
+          r.append(a, w, n); days.append(r); }
+        const best = list.find((d) => d.best);
+        if (best) { const t = document.createElement("div"); t.className = "note"; t.textContent = `Am leichtesten: ${best.label} mit ${best.need} W (${best.pct} % deiner Leistung). Wind in m/s entlang des Segments; Vorhersagen über drei Tage hinaus sind unsicher.`; days.append(t); }
+      } catch (e) { bd.disabled = false; bd.textContent = "Vorhersage nicht verfügbar – erneut versuchen"; }
+    };
     const go = el("button", "", "Zum Start navigieren");
     go.onclick = () => { hideSeg(); navigateTo({ name: "Start: " + b.name, lat: b.lat, lon: b.lon }); };
     box.style.display = "block";
@@ -71,6 +84,37 @@
     if (segMark) segMark.remove();
     segMark = L.polyline(seg.lat.map((la, i) => [la, seg.lon[i]]), { color: "#f59e0b", weight: 8, opacity: 0.95, interactive: false }).addTo(map);
     segShown = seg;
+  }
+  // KOM-Runde: Vorschlag anzeigen, auf Wunsch als Route starten
+  function showRound() {
+    hideSeg();
+    const r = kp.komRound(12), box = $("segSheet"), el = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; x.textContent = text; box.append(x); return x; };
+    box.textContent = "";
+    const x = el("button", "x", "×"); x.setAttribute("aria-label", "Schließen"); x.onclick = hideSeg;
+    el("b", "t", "KOM-Runde");
+    if (!r.segs.length) { el("div", "note", r.why); box.style.display = "block"; return; }
+    el("div", "row", `${r.segs.length} machbare${r.segs.length === 1 ? "s Segment" : " Segmente"} in deiner Nähe, beim Wind von jetzt`);
+    const list = el("div", "days", "");
+    r.segs.forEach((c, i) => { const d = document.createElement("div"), a = document.createElement("span"), w = document.createElement("span"), n = document.createElement("b");
+      d.className = "day"; a.textContent = `${i + 1}. ${c.b.name}`; w.textContent = `${c.b.len} · ${c.b.wind}`; n.textContent = `${c.b.need} W`; d.append(a, w, n); list.append(d); });
+    const msg = el("div", "note", "Die Runde führt zu jedem Start, über das Segment und zurück zu deinem Standort.");
+    const go = el("button", "", "Runde starten");
+    go.onclick = async () => {
+      go.disabled = true; go.textContent = "Route wird berechnet …";
+      const pts = [r.from]; for (const c of r.segs) { const s = c.seg, L = s.lat.length - 1, m = L >> 1; pts.push({ lat: s.lat[0], lon: s.lon[0] }, { lat: s.lat[m], lon: s.lon[m] }, { lat: s.lat[L], lon: s.lon[L] }); }
+      pts.push(r.from);
+      try {
+        const u = "https://routing.openstreetmap.de/routed-bike/route/v1/driving/" + pts.map((p) => p.lon.toFixed(6) + "," + p.lat.toFixed(6)).join(";") + "?overview=full&geometries=geojson&steps=true";
+        const j = await (await fetch(u)).json();
+        if (j.code !== "Ok" || !j.routes.length) throw new Error("keine Route");
+        const legs = j.routes[0].legs, steps = [];
+        legs.forEach((l, i) => l.steps.forEach((st) => { const ty = st.maneuver.type; if ((ty === "arrive" && i < legs.length - 1) || (ty === "depart" && i > 0)) { steps.push(Object.assign({}, st, { maneuver: { type: "new name", modifier: "straight" } })); } else steps.push(st); }));
+        const rt = makeRoute(j.routes[0].geometry.coordinates, "ziel", { name: "KOM-Runde", lat: r.from.lat, lon: r.from.lon });
+        osrmSteps(rt, steps); setRoute(rt); hideSeg();
+        if (map) { follow = false; map.fitBounds(routeLine.getBounds(), { padding: [50, 50] }); setTimeout(() => { follow = true; const p = kp.fix(); if (p && map) map.setView([p.lat, p.lon], 16); }, 4000); }
+      } catch (e) { go.disabled = false; go.textContent = "Runde starten"; msg.textContent = "Keine Route gefunden. Internetverbindung prüfen."; }
+    };
+    box.style.display = "block";
   }
   function drawRoute() {
     if (!map) return;
@@ -374,5 +418,6 @@
   let segDraw = null;
   kp.onSegs(() => { if (!map || segDraw) return; segDraw = setTimeout(() => { segDraw = null; drawSegments(); }, 300); });
   kp.awake.push(() => !!route);
-  window.__nav = { navigateTo, loadGpx, route: () => route, state: () => ({ prog, off, offCount }) };
+  $("roundBtn").onclick = () => { if (!map) return; showRound(); };
+  window.__nav = { showRound, navigateTo, loadGpx, route: () => route, state: () => ({ prog, off, offCount }) };
 })();

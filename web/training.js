@@ -84,13 +84,18 @@
   let tp = kp.store.get("kp_tp", null);
   if (kp.store.get("kp_tpv", 0) !== TPV) {      // neu anlegen oder auf den neuen Stand bringen; Termine und Erledigtes bleiben
     if (!Array.isArray(tp) && !kp.store.get("kp_tpv", 0)) tp = buildPlan(planStart());
-    else if (Array.isArray(tp) && tp.length) tp = buildPlan(planStart()).map((w) => { const o = tp.find((x) => x.id === w.id); return o ? Object.assign(w, { date: o.date, done: o.done, result: o.result }) : w; });
+    else if (Array.isArray(tp) && tp.length) tp = buildPlan(planStart()).map((w) => { const o = tp.find((x) => x.id === w.id); return o ? Object.assign(w, { date: o.date, done: o.done, result: o.result, skip: o.skip, ease: o.ease }) : w; });
     kp.store.set("kp_tp", tp || []); kp.store.set("kp_tpv", TPV);
   }
   if (!Array.isArray(tp)) tp = [];
   const find = (id) => plan.find((w) => w.id === id) || tp.find((w) => w.id === id);
   // Auf der Rolle gilt für manche Einheiten eine eigene Fassung
-  const eff = (w, alt) => (w && w.alt && (alt == null ? kp.indoor() : alt) ? Object.assign({}, w, w.alt) : w);
+  // … und eine erleichterte Einheit (Vorschlag bei Ermüdung) fährt mit gesenkten Vorgaben
+  const eff = (w, alt) => {
+    let o = w && w.alt && (alt == null ? kp.indoor() : alt) ? Object.assign({}, w, w.alt) : w;
+    if (o && o.ease) o = Object.assign({}, o, { steps: o.steps.map((x) => (x.free || x.abs ? x : Object.assign({}, x, { a: x.a * o.ease, b: x.b * o.ease }))) });
+    return o;
+  };
   // Auf der Rolle liegt die Leistung meist 5–10 % unter draußen (Hitze, kein Fahrtwind, starres Rad): Vorgaben entsprechend senken.
   let inPct = Math.min(100, Math.max(70, +kp.store.get("kp_inpct", 93) || 93));
   const ftpOut = () => +kp.cfg().ftp || 250;
@@ -190,8 +195,9 @@
     const b = document.createElement("b"); b.textContent = w.name;
     const sm = document.createElement("small");
     const missed = !w.done && w.date && w.date < td;
-    const when = w.done ? "Erledigt ✓" : w.date === td ? "Heute" : w.date ? day(w.date).toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "numeric" }) + (missed ? " · offen" : "") : "Ohne Datum";
-    sm.textContent = `${when} · ${total(w) >= 3600 ? hrs(total(w)) : Math.round(total(w) / 60) + " min"}` + (w.opt ? " · freiwillig" : "") + (w.result ? ` · Ø ${w.result.avg} W (Ziel ${w.result.target} W)` : "");
+    const when = w.skip ? "Ausgelassen" : w.done ? "Erledigt ✓" : w.date === td ? "Heute" : w.date ? day(w.date).toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "numeric" }) + (missed ? " · offen" : "") : "Ohne Datum";
+    sm.textContent = `${when} · ${total(w) >= 3600 ? hrs(total(w)) : Math.round(total(w) / 60) + " min"}` + (w.opt ? " · freiwillig" : "") + (w.ease && !w.done ? ` · ${Math.round((1 - w.ease) * 100)} % leichter` : "")
+      + (w.result && w.result.act ? ` · aus Strava: ${hrs(w.result.sec)}` + (w.result.avg ? `, Ø ${w.result.avg} W` : "") : w.result ? ` · Ø ${w.result.avg} W (Ziel ${w.result.target} W)` : "");
     n.append(b, sm);
     const go = document.createElement("button"); go.className = "go"; go.textContent = w.done ? "Nochmal" : "Starten"; go.onclick = () => start(w.id);
     top.append(n, go);
@@ -203,10 +209,136 @@
     c.append(profile(w));
     return c;
   }
+  // ---------- Strava-Abgleich, Formkurve und Vorschläge ----------
+  // Fahrten der letzten 180 Tage: [id, Tag, Sekunden, Watt|null, gemessen 0/1, Name]
+  let acts = kp.store.get("kp_acts", null); if (!acts || !Array.isArray(acts.list)) acts = { at: 0, list: [] };
+  const DAYMS = 86400000, plus = (d, n) => { const x = day(d); x.setDate(x.getDate() + n); return iso(x); };
+  let syncing = false;
+  async function sync(force) {
+    if (syncing || !(window.__strava && window.__strava.connected())) return false;
+    if (!force && Date.now() - acts.at < 3 * 3600000) return false;          // höchstens alle drei Stunden
+    syncing = true;
+    try {
+      const l = await kp.stravaGet(`/athlete/activities?after=${Math.floor((Date.now() - 180 * DAYMS) / 1000)}&per_page=200`);
+      if (!Array.isArray(l)) throw new Error("keine Liste");
+      acts = { at: Date.now(), list: l.filter((a) => /Ride$/.test(a.sport_type || a.type || "") && !/EBike/.test(a.sport_type || a.type || "") && a.moving_time > 0)
+        .map((a) => [a.id, String(a.start_date_local || a.start_date).slice(0, 10), a.moving_time, Math.round(a.weighted_average_watts || a.average_watts || 0) || null, a.device_watts ? 1 : 0, String(a.name || "Fahrt").slice(0, 40)]) };
+      kp.store.set("kp_acts", acts);
+      const n = match();
+      if (n) msg(n === 1 ? "Eine Fahrt aus Strava als erledigt übernommen." : `${n} Fahrten aus Strava als erledigt übernommen.`, "ok");
+      syncing = false; if ($("train").classList.contains("on")) renderList();
+      return true;
+    } catch (e) { syncing = false; return false; }
+  }
+  // Offene Planeinheiten abhaken, wenn am selben Tag (sonst am Tag davor oder danach) lang genug gefahren wurde. Der FTP-Test braucht die Messung in der App.
+  function match() {
+    const td = today(), used = new Set(tp.concat(plan).filter((w) => w.result && w.result.act).map((w) => w.result.act));
+    const inApp = new Set(tp.concat(plan).filter((w) => w.done && !w.skip && !(w.result && w.result.act)).map((w) => w.done));   // in der App gefahren – die Fahrt dazu zählt nicht doppelt
+    let n = 0;
+    for (const w of tp.slice().sort((a, b) => a.date.localeCompare(b.date))) {
+      if (w.done || w.date > td || w.steps.some((x) => x.test)) continue;
+      const need = Math.max(1200, 0.6 * Math.min(total(w), w.alt ? total(w.alt) : Infinity));
+      const ok = (d) => acts.list.find((a) => a[1] === d && !used.has(a[0]) && !inApp.has(a[1]) && a[2] >= need);
+      const a = ok(w.date) || ok(plus(w.date, -1)) || ok(plus(w.date, 1));
+      if (!a) continue;
+      used.add(a[0]); w.done = a[1]; w.result = { act: a[0], sec: a[2], avg: a[3], name: a[5] }; n++;
+    }
+    if (n) save();
+    return n;
+  }
+  // Belastung je Fahrt (wie TSS): Stunden × (Leistung/FTP)² × 100; ohne Leistungswert grob 45 je Stunde
+  const load = (a) => (a[3] ? a[2] / 3600 * Math.pow(a[3] / ftpOut(), 2) * 100 : a[2] / 3600 * 45);
+  function form() {
+    const td = today(), by = {};
+    for (const a of acts.list) by[a[1]] = (by[a[1]] || 0) + load(a);
+    const out = []; let ctl = 0, atl = 0;
+    for (let i = 180; i >= 0; i--) { const d = plus(td, -i), l = by[d] || 0; ctl += (l - ctl) / 42; atl += (l - atl) / 7; out.push({ d, l, ctl, atl }); }
+    return out;
+  }
+  const tsbWord = (t) => (t < -25 ? "sehr müde" : t < -10 ? "im Aufbau" : t <= 5 ? "ausgeglichen" : t <= 20 ? "frisch" : "ausgeruht");
+  const SVG = (tag, at, text) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in at) e.setAttribute(k, at[k]); if (text != null) e.textContent = text; return e; };
+  const H = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  function renderForm() {
+    const box = $("formBox"); box.textContent = "";
+    const conn = !!(window.__strava && window.__strava.connected());
+    if (acts.list.length < 3) { box.append(H("p", "hint", conn ? (acts.at ? "Noch zu wenige Fahrten in Strava für eine Formkurve (mindestens drei in den letzten sechs Monaten)." : "Fahrten werden aus Strava geladen …") : "Verbinde Strava im Menü – dann erscheint hier, wie sich deine Fitness entwickelt.")); return; }
+    const all = form(), ser = all.slice(-57), cur = ser[ser.length - 1], tsb = cur.ctl - cur.atl, r = Math.round;
+    // Kennzahlen
+    const tiles = H("div", "tiles");
+    for (const [v, l, sub] of [[r(cur.ctl), "Fitness", "6 Wochen"], [r(cur.atl), "Ermüdung", "7 Tage"], [(tsb > 0 ? "+" : tsb < 0 ? "−" : "") + Math.abs(r(tsb)), "Frische", tsbWord(tsb)]]) {
+      const t = H("div", "tile"); t.append(H("b", "", String(v)), H("span", "", l), H("small", "", sub)); tiles.append(t); }
+    box.append(tiles);
+    // Verlauf der letzten acht Wochen: zwei Linien auf einer Achse (beide in Belastungspunkten je Tag)
+    const W = 340, Hh = 170, L = 26, R = 86, T = 10, B = 22, max = Math.max(20, Math.ceil(Math.max(...ser.map((p) => Math.max(p.ctl, p.atl))) / 20) * 20);
+    const x = (i) => L + i * (W - L - R) / (ser.length - 1), y = (v) => T + (1 - v / max) * (Hh - T - B);
+    const wrap = H("div", "chart"), svg = SVG("svg", { viewBox: `0 0 ${W} ${Hh}`, role: "img", "aria-label": `Verlauf von Fitness und Ermüdung über acht Wochen. Heute: Fitness ${r(cur.ctl)}, Ermüdung ${r(cur.atl)}.` });
+    for (let g = 0; g <= max; g += max / 2) { svg.append(SVG("line", { x1: L, x2: W - R, y1: y(g), y2: y(g), class: "grid" }), SVG("text", { x: L - 5, y: y(g) + 3.5, class: "ax", "text-anchor": "end" }, String(g))); }
+    for (let i = 0; i < ser.length; i += 14) { const d = day(ser[i].d); svg.append(SVG("text", { x: x(i), y: Hh - 6, class: "ax", "text-anchor": i === 0 ? "start" : "middle" }, i === ser.length - 1 ? "heute" : `${d.getDate()}.${d.getMonth() + 1}.`)); }
+    const path = (k) => ser.map((p, i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y(p[k]).toFixed(1)).join("");
+    svg.append(SVG("path", { d: path("atl"), class: "ln s2" }), SVG("path", { d: path("ctl"), class: "ln s1" }));
+    // Endpunkte mit Namen und Wert; liegen sie zu dicht, rücken die Beschriftungen auseinander
+    const ex = x(ser.length - 1); let y1 = y(cur.ctl), y2 = y(cur.atl);
+    if (Math.abs(y1 - y2) < 13) { const m = (y1 + y2) / 2, up = y1 <= y2; y1 = m + (up ? -6.5 : 6.5); y2 = m + (up ? 6.5 : -6.5); }
+    svg.append(SVG("circle", { cx: ex, cy: y(cur.atl), r: 4, class: "dot s2" }), SVG("circle", { cx: ex, cy: y(cur.ctl), r: 4, class: "dot s1" }),
+      SVG("text", { x: ex + 9, y: y1 + 4, class: "end" }, `Fitness ${r(cur.ctl)}`), SVG("text", { x: ex + 9, y: y2 + 4, class: "end" }, `Ermüdung ${r(cur.atl)}`));
+    const hair = SVG("line", { y1: T, y2: Hh - B, class: "hair", visibility: "hidden" }), d1 = SVG("circle", { r: 4, class: "dot s1", visibility: "hidden" }), d2 = SVG("circle", { r: 4, class: "dot s2", visibility: "hidden" });
+    svg.append(hair, d2, d1);
+    const tip = H("div", "tip"), idle = () => { tip.textContent = ""; tip.append(H("span", "", "Tippe auf die Kurve, um einen Tag zu sehen.")); }; idle();
+    const leg = H("div", "legend"); for (const [c, n] of [["s1", "Fitness"], ["s2", "Ermüdung"]]) { const it = H("span"); it.append(H("i", c), document.createTextNode(n)); leg.append(it); }
+    // Fingerzeig: Linie rastet auf den nächsten Tag, Werte stehen darüber
+    const at = (e) => { const b = svg.getBoundingClientRect(), px = (e.clientX - b.left) / b.width * W, i = Math.max(0, Math.min(ser.length - 1, Math.round((px - L) / (W - L - R) * (ser.length - 1)))), p = ser[i];
+      for (const el of [hair, d1, d2]) el.setAttribute("visibility", "visible");
+      hair.setAttribute("x1", x(i)); hair.setAttribute("x2", x(i)); d1.setAttribute("cx", x(i)); d1.setAttribute("cy", y(p.ctl)); d2.setAttribute("cx", x(i)); d2.setAttribute("cy", y(p.atl));
+      tip.textContent = ""; tip.append(H("b", "", day(p.d).toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "long" })), H("span", "", `Fitness ${r(p.ctl)} · Ermüdung ${r(p.atl)} · Frische ${String(r(p.ctl - p.atl)).replace("-", "−")}` + (p.l ? ` · Fahrt: ${r(p.l)} Punkte` : "")));
+    };
+    const off = () => { for (const el of [hair, d1, d2]) el.setAttribute("visibility", "hidden"); idle(); };
+    svg.addEventListener("pointerdown", at); svg.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse" || e.buttons || e.pressure > 0) at(e); }); svg.addEventListener("pointerleave", off); svg.addEventListener("pointercancel", off);
+    wrap.append(leg, tip, svg); box.append(wrap);
+    // Dieselben Zahlen als Tabelle (Wochenwerte)
+    const det = H("details", "tbl"), tb = H("table"); det.append(H("summary", "", "Als Tabelle"));
+    const hr = H("tr"); for (const h of ["Woche ab", "Stunden", "Belastung", "Fitness", "Ermüdung"]) hr.append(H("th", "", h)); tb.append(hr);
+    const mon0 = day(today()); mon0.setDate(mon0.getDate() - ((mon0.getDay() + 6) % 7));
+    for (let k = 7; k >= 0; k--) { const a = new Date(mon0); a.setDate(a.getDate() - 7 * k); const from = iso(a), to = plus(from, 6), days = all.filter((p) => p.d >= from && p.d <= to), lastD = days[days.length - 1];
+      const sec = acts.list.filter((q) => q[1] >= from && q[1] <= to).reduce((z, q) => z + q[2], 0), tr = H("tr");
+      for (const c of [`${a.getDate()}.${a.getMonth() + 1}.`, (sec / 3600).toFixed(1).replace(".", ","), r(days.reduce((z, p) => z + p.l, 0)), lastD ? r(lastD.ctl) : "–", lastD ? r(lastD.atl) : "–"]) tr.append(H("td", "", String(c)));
+      tb.append(tr); }
+    det.append(tb); box.append(det);
+    const est = acts.list.filter((a) => !a[4]).length;
+    box.append(H("p", "hint", `Belastung je Fahrt aus Dauer und Leistung, bezogen auf FTP ${ftpOut()} W. Fitness steigt langsam mit dem Training, Ermüdung schnell; Frische ist der Abstand. ` + (est ? `${est} von ${acts.list.length} Fahrten haben keinen Powermeter-Wert und sind geschätzt.` : "")));
+  }
+  // Vorschläge: nichts ändert sich von selbst – die App schlägt vor, du entscheidest
+  const isHard = (w) => eff(w).steps.some((x) => (!x.free && !x.abs && x.b >= 0.88) || x.test);
+  function advice(td) {
+    if (!tp.length) return null;
+    const missed = tp.filter((w) => !w.done && !w.opt && w.date < td).sort((a, b) => a.date.localeCompare(b.date));
+    if (missed.length >= 2) { const n = Math.ceil((day(td) - day(missed[0].date)) / (7 * DAYMS));
+      return { key: "shift" + missed[0].date, text: `${missed.length} Einheiten sind offen geblieben. Der Plan kann dort weitermachen, wo du stehen geblieben bist.`, btn: n === 1 ? "Plan um eine Woche schieben" : `Plan um ${n} Wochen schieben`,
+        act: () => { for (const w of tp) if (!w.done) w.date = plus(w.date, 7 * n); save(); openWk = null; msg(`Alle offenen Einheiten um ${n === 1 ? "eine Woche" : n + " Wochen"} verschoben.`, "ok"); } }; }
+    if (missed.length === 1) { const w = missed[0];
+      return { key: "skip" + w.id, text: `„${w.name}“ vom ${day(w.date).toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "numeric" })} ist offen. Du kannst sie nachholen – oder auslassen, wenn die Woche voll ist.`, btn: "Auslassen",
+        act: () => { w.done = td; w.skip = true; save(); msg(`„${w.name}“ ausgelassen.`, "ok"); } }; }
+    const nxt = tp.filter((w) => !w.done && w.date >= td && isHard(w) && !w.ease && !w.steps.some((x) => x.test)).sort((a, b) => a.date.localeCompare(b.date))[0];
+    if (!nxt || (day(nxt.date) - day(td)) / DAYMS > 4) return null;
+    const ease = (why) => ({ key: "ease" + nxt.id, text: `${why} „${nxt.name}“ am ${day(nxt.date).toLocaleDateString("de-DE", { weekday: "long" })} lieber etwas leichter fahren.`, btn: "10 % leichter machen",
+      act: () => { nxt.ease = 0.9; save(); msg(`„${nxt.name}“ ist jetzt 10 % leichter.`, "ok"); } });
+    if (acts.list.length >= 3) { const f = form(), c = f[f.length - 1], tsb = c.ctl - c.atl; if (tsb < -25) return ease(`Du bist deutlich ermüdet (Frische −${Math.abs(Math.round(tsb))}).`); }
+    const last = tp.filter((w) => w.done && !w.skip && w.result && w.result.target && isHard(w) && (day(td) - day(w.done)) / DAYMS <= 7).sort((a, b) => b.done.localeCompare(a.done))[0];
+    if (last && last.result.avg < 0.92 * last.result.target) return ease(`Bei „${last.name}“ lagst du ${Math.round((1 - last.result.avg / last.result.target) * 100)} % unter dem Ziel.`);
+    return null;
+  }
+  function renderAdvice(td) {
+    const box = $("planAdvice"), a = advice(td); box.textContent = "";
+    if (!a || kp.store.get("kp_adv", "") === a.key + td) { box.style.display = "none"; return; }
+    box.style.display = "";
+    const row = H("div", "row"), yes = H("button", "go", a.btn), no = H("button", "later", "Nicht jetzt");
+    yes.onclick = () => { a.act(); renderList(); }; no.onclick = () => { kp.store.set("kp_adv", a.key + td); renderList(); };
+    row.append(yes, no); box.append(H("b", "", "Vorschlag"), H("p", "", a.text), row);
+  }
   const hrs = (sec) => Math.floor(sec / 3600) + ":" + String(Math.round(sec % 3600 / 60)).padStart(2, "0") + " h";
   let openWk = null;
   function renderList() {
     const td = today();
+    renderAdvice(td); renderForm();
     // 1) Was steht an?
     const nextBox = $("planNext"); nextBox.innerHTML = "";
     const todo = tp.concat(plan).filter((w) => !w.done && w.date && w.date >= td).sort((x, y) => x.date.localeCompare(y.date))[0];
@@ -221,7 +353,7 @@
     $("planHead").style.display = tp.length ? "" : "none";
     if (tp.length) {
       const first = tp.reduce((a, w) => (w.date < a ? w.date : a), tp[0].date), mon = day(first); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7));
-      const curWk = Math.floor((day(td) - mon) / (7 * 86400000)) + 1, nWk = Math.max(...tp.map((w) => w.wk)), done = tp.filter((w) => w.done).length;
+      const curWk = Math.floor((day(td) - mon) / (7 * 86400000)) + 1, nWk = Math.max(...tp.map((w) => w.wk)), done = tp.filter((w) => w.done && !w.skip).length;
       $("planInfo").textContent = (curWk < 1 ? `Startet am ${mon.toLocaleDateString("de-DE", { day: "numeric", month: "long" })}` : curWk > nWk ? "Plan abgeschlossen" : `Woche ${curWk} von ${nWk} · ${PHASES[Math.floor((curWk - 1) / 4)]}`)
         + ` · ${done} von ${tp.length} Einheiten erledigt · berechnet mit FTP ${ftpOut()} W` + (kp.indoor() ? `, auf der Rolle ${ftp()} W (${inPct} %)` : "");
       const show = openWk || Math.min(nWk, Math.max(1, curWk));
@@ -232,7 +364,7 @@
         const sum = document.createElement("summary");
         const t = document.createElement("b"); t.textContent = `Woche ${k}` + (k % 4 === 0 ? " · Erholung" : "");
         const m = document.createElement("span");
-        m.textContent = `${a.getDate()}.${a.getMonth() + 1}.–${b.getDate()}.${b.getMonth() + 1}. · ${PHASES[Math.floor((k - 1) / 4)]} · ${hrs(ws.filter((w) => !w.opt).reduce((x, w) => x + total(eff(w)), 0))} · ${ws.filter((w) => w.done).length}/${ws.length} ✓`;
+        m.textContent = `${a.getDate()}.${a.getMonth() + 1}.–${b.getDate()}.${b.getMonth() + 1}. · ${PHASES[Math.floor((k - 1) / 4)]} · ${hrs(ws.filter((w) => !w.opt).reduce((x, w) => x + total(eff(w)), 0))} · ${ws.filter((w) => w.done && !w.skip).length}/${ws.length} ✓`;
         sum.append(t, m); d.append(sum);
         d.addEventListener("toggle", () => { if (d.open) { openWk = k; if (!d.dataset.f) { d.dataset.f = 1; ws.forEach((w) => d.append(card(w, td))); } } });
         if (d.open) { d.dataset.f = 1; ws.forEach((w) => d.append(card(w, td))); }
@@ -397,7 +529,7 @@
   else { $("bleTrainer").disabled = true; $("bleTrainer").style.opacity = 0.4; $("trainerHint").textContent = "Koppeln geht nur in der iPhone-App (oder in Bluefy)."; }
   $("wkSkip").onclick = () => { if (next()) render(); };
   $("wkStop").onclick = () => finish(false);
-  document.addEventListener("kp:view", (e) => { if (e.detail === "train") { renderList(); render(); } });
+  document.addEventListener("kp:view", (e) => { if (e.detail === "train") { renderList(); render(); sync(); } });
   kp.hooks.push(tick);
   last = Date.now();
   if (run && !cur()) run = null;
@@ -405,5 +537,5 @@
   if (run) run.paused = true;       // nach Neuladen: pausiert fortsetzen
   renderList(); render();
   kp.awake.push(() => !!run && !run.paused);
-  window.__train = { erg: () => T, parseText, parseZwo, add, start, tp: () => tp, plan: () => plan, run: () => run, watts };
+  window.__train = { sync, match, form, advice: () => advice(today()), acts: () => acts, erg: () => T, parseText, parseZwo, add, start, tp: () => tp, plan: () => plan, run: () => run, watts };
 })();

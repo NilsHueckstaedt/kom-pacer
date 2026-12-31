@@ -41,7 +41,14 @@ function mockSensors(watts, bpm) {
 async function offline(page, routeCoords) {
   await page.route(/tile\.openstreetmap\.org|tilecache\.rainviewer\.com/, (r) => r.fulfill({ contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64") }));
   await page.route(/www\.strava\.com\/api\/v3\/(segments|athlete|activities)/, (r) => r.fulfill({ contentType: "application/json", body: /explore/.test(r.request().url()) ? '{"segments":[]}' : "[]" }));
-  await page.route(/api\.open-meteo\.com/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ current: { temperature_2m: 8, surface_pressure: 1005, wind_speed_10m: 4, wind_direction_10m: 270 } }) }));
+  await page.route(/api\.open-meteo\.com/, (r) => {
+    if (!/hourly=/.test(r.request().url())) return r.fulfill({ contentType: "application/json", body: JSON.stringify({ current: { temperature_2m: 8, surface_pressure: 1005, wind_speed_10m: 4, wind_direction_10m: 270 } }) });
+    // Vorhersage: sechs Tage, jeden Tag Wind aus einer anderen Richtung
+    const h = { time: [], wind_speed_10m: [], wind_direction_10m: [], temperature_2m: [], precipitation_probability: [] }, d0 = new Date(); d0.setHours(0, 0, 0, 0);
+    for (let i = 0; i < 144; i++) { const d = new Date(d0.getTime() + i * 3600000), p = (n) => String(n).padStart(2, "0");
+      h.time.push(`${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:00`); h.wind_speed_10m.push(6); h.wind_direction_10m.push([270, 90, 0, 180, 45, 315][Math.floor(i / 24)]); h.temperature_2m.push(8); h.precipitation_probability.push(i < 24 ? 60 : 10); }
+    r.fulfill({ contentType: "application/json", body: JSON.stringify({ hourly: h }) });
+  });
   await page.route(/api\.rainviewer\.com/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ host: "https://tilecache.rainviewer.com",
     radar: { past: [0, 1, 2, 3].map((k) => ({ time: 1798578000 + k * 600, path: "/v2/radar/test" + k })) } }) }));
   await page.route(/photon\.komoot\.io/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ features: [
@@ -504,6 +511,87 @@ async function testNative(browser) {
   await ctx.close();
 }
 
+// Bester Tag, KOM-Runde, Strava-Abgleich, Plan-Vorschläge und Formkurve
+async function testPlus(browser) {
+  console.log("\nBester Tag, KOM-Runde, Strava-Abgleich, Vorschläge, Formkurve");
+  const raw = rawSeg("33088683"), other = rawSeg("7761614");
+  const { ctx, page } = await newPage(browser, { latitude: raw.pts[0][0] - 0.002, longitude: raw.pts[0][1] }, { fn: (r) => { localStorage.setItem("kp_segs", JSON.stringify(r));
+    localStorage.setItem("kp_strava", JSON.stringify({ cid: "1", secret: "s", access: "TOK", refresh: "REF", exp: Math.floor(Date.now() / 1000) + 20000, name: "Test" })); }, arg: [raw, other] });
+  await offline(page, [[13, 52], [13.001, 52]]);
+  const dayStr = (n) => { const d = new Date(Date.now() + n * 86400000), p = (x) => String(x).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+  const ride = (id, n, min, w, pm) => ({ id, name: "Fahrt " + id, sport_type: "Ride", start_date_local: dayStr(n) + "T10:00:00Z", start_date: dayStr(n) + "T09:00:00Z", moving_time: min * 60, average_watts: w, weighted_average_watts: pm ? w + 10 : undefined, device_watts: !!pm });
+  let rides = [ride(1, -3, 70, 180, true), ride(2, -1, 15, 150, false), { id: 3, sport_type: "Run", start_date_local: dayStr(-2) + "T10:00:00Z", moving_time: 5400 }];
+  for (let k = 0; k < 14; k++) rides.push(ride(100 + k, -8 - 4 * k, 90, 170, k % 2 === 0));
+  let listCalls = 0;
+  await page.route(/www\.strava\.com\/api\/v3\/athlete\/activities\?after=/, (r) => { listCalls++; r.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(rides) }); });
+  await page.goto(URL);
+  // --- Karte: bester Tag ---
+  await page.click('#tabs button[data-v="map-view"]');
+  await page.waitForSelector("#map path.leaflet-interactive", { state: "attached", timeout: 10000 });
+  await page.waitForTimeout(800);
+  await page.evaluate((id) => { const s = __kp.segs().find((x) => String(x.id) === id); window.__seg = s; }, "33088683");
+  const days = await page.evaluate(() => __kp.bestDays(window.__seg));
+  const needs = days.map((d) => d.need), best = days.filter((d) => d.best);
+  check("F39", "Bester Tag: je Tag die günstigste Stunde aus der Windvorhersage, nötige Leistung je Tag, genau ein bester Tag", days.length >= 5 && best.length === 1 && best[0].need === Math.min(...needs) && Math.max(...needs) - Math.min(...needs) > 30 && days.every((d) => d.hour >= 7 && d.hour <= 20),
+    days.map((d) => `${d.label}: ${d.need} W (${d.wind})`).join(" | "));
+  await page.evaluate(() => { const p = [...document.querySelectorAll("#map path.leaflet-interactive")].pop(), b = p.getBoundingClientRect();
+    p.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: b.x + b.width / 2, clientY: b.y + b.height / 2 })); });
+  await page.waitForSelector("#segSheet .t", { timeout: 5000 }).catch(() => {});
+  await page.click("#segSheet button.ghost"); await page.waitForSelector("#segSheet .day.best", { timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: path.join(SHOTS, "karte-bester-tag.png") });
+  const sheet = await page.evaluate(() => ({ rows: document.querySelectorAll("#segSheet .day").length, best: (document.querySelector("#segSheet .day.best") || {}).textContent, note: [...document.querySelectorAll("#segSheet .note")].pop().textContent, rain: /Regen 60 %/.test(document.querySelector("#segSheet .days").textContent) }));
+  check("F39", "Segment-Blatt zeigt die Tage als Liste, hebt den besten hervor und nennt Regen", sheet.rows === days.length && /W$/.test(sheet.best || "") && /^Am leichtesten: /.test(sheet.note) && sheet.rain, `${sheet.rows} Tage · ${sheet.note}`);
+  // --- Karte: KOM-Runde ---
+  const rd = await page.evaluate(() => { const r = __kp.komRound(12); return { n: r.segs.length, pct: r.segs.map((c) => c.b.pct), why: r.why, far: __kp.komRound(0.05).why }; });
+  check("F40", "KOM-Runde wählt nur machbare Segmente in der Nähe (höchstens drei); ohne Treffer steht der Grund da", rd.n >= 1 && rd.n <= 3 && rd.pct.every((p) => p <= 100) && /kein geladenes Segment/.test(rd.far), `${rd.n} Segmente, ${rd.pct.join("/")} % · sonst: ${rd.far}`);
+  await page.click("#segSheet .x"); await page.waitForTimeout(200);
+  await page.click("#roundBtn"); await page.waitForTimeout(500);
+  const rs = await page.evaluate(() => ({ t: document.querySelector("#segSheet .t").textContent, rows: document.querySelectorAll("#segSheet .day").length }));
+  await page.screenshot({ path: path.join(SHOTS, "karte-kom-runde.png") });
+  let via = "";
+  await page.route(/routing\.openstreetmap\.de/, (r) => { via = r.request().url(); r.fallback(); });
+  await page.click("#segSheet button:last-child"); await page.waitForFunction(() => window.__nav.route(), null, { timeout: 10000 }).catch(() => {}); await page.waitForTimeout(500);
+  const pts = (via.match(/driving\/([^?]+)/) || ["", ""])[1].split(";");
+  check("F40", "„Runde starten“ führt über Start, Mitte und Ende jedes Segments und zurück zum Standort", rs.t === "KOM-Runde" && rs.rows === rd.n && pts.length === 2 + 3 * rd.n && pts[0] === pts[pts.length - 1] && await page.evaluate(() => !!__nav.route() && segSheet.style.display === "none"), `${pts.length} Wegpunkte`);
+  // --- Training: Fahrten aus Strava abhaken ---
+  await page.evaluate(([a, b, c]) => { const tp = __train.tp(); tp[0].date = a; tp[1].date = b; tp[2].date = c; }, [dayStr(-3), dayStr(-2), dayStr(-1)]);
+  await page.click('#tabs button[data-v="train"]');
+  await page.waitForFunction(() => __train.acts().list.length > 0, null, { timeout: 8000 }).catch(() => {});
+  await page.waitForTimeout(400);
+  const m = await page.evaluate(() => { const tp = __train.tp(); return { n: __train.acts().list.length, d0: tp[0].done, r0: tp[0].result, d1: tp[1].done, d2: tp[2].done, msg: planMsg.textContent, card: [...document.querySelectorAll("#planWeeks .wk small")].map((x) => x.textContent).find((x) => /aus Strava/.test(x)) }; });
+  check("F41", "Fahrt aus Strava hakt die Planeinheit des Tages ab; zu kurze Fahrten, Läufe und der FTP-Test zählen nicht", m.n === 16 && m.d0 === dayStr(-3) && m.r0 && m.r0.act === 1 && m.r0.avg === 190 && !m.d1 && !m.d2 && /Eine Fahrt aus Strava/.test(m.msg) && /aus Strava: 1:10 h, Ø 190 W/.test(m.card || ""), `${m.msg} · ${m.card}`);
+  await page.click('#tabs button[data-v="dash"]'); await page.click('#tabs button[data-v="train"]'); await page.waitForTimeout(300);
+  check("N3", "Strava-Abgleich höchstens alle drei Stunden (ein Abruf trotz erneutem Öffnen)", listCalls === 1, listCalls + " Abrufe");
+  // --- Vorschläge ---
+  const a1 = await page.evaluate(() => ({ text: planAdvice.querySelector("p").textContent, btn: planAdvice.querySelector(".go").textContent, shown: planAdvice.style.display !== "none" }));
+  await page.screenshot({ path: path.join(SHOTS, "training-vorschlag.png") });
+  await page.click("#planAdvice .go"); await page.waitForTimeout(300);
+  const a2 = await page.evaluate(() => { const tp = __train.tp(); return { d1: tp[1].date, d2: tp[2].date, adv: __train.advice() }; });
+  check("F42", "Zwei offene Einheiten → Vorschlag „Plan schieben“; erst der Tipp verschiebt die offenen Einheiten", a1.shown && /^2 Einheiten sind offen/.test(a1.text) && a1.btn === "Plan um eine Woche schieben" && a2.d1 === dayStr(5) && a2.d2 === dayStr(6), `${a1.text} → ${a2.d1}, ${a2.d2}`);
+  // deutlich ermüdet: vier lange harte Tage → nächste harte Einheit leichter
+  for (let k = 1; k <= 4; k++) rides.push(ride(200 + k, -k - 3, 200, 235, true));
+  const hard = await page.evaluate(async (d) => { const tp = __train.tp(), w = tp.find((x) => !x.done && !x.steps.some((s) => s.test) && x.steps.some((s) => !s.free && s.b >= 0.88)); w.date = d; await __train.sync(true); const f = __train.form(), c = f[f.length - 1];
+    return { id: w.id, name: w.name, max: Math.max(...w.steps.filter((s) => !s.free).map((s) => s.b)), tsb: Math.round(c.ctl - c.atl), adv: (__train.advice() || {}).text, btn: (__train.advice() || {}).btn }; }, dayStr(1));
+  await page.click("#planAdvice .go"); await page.waitForTimeout(300);
+  const eased = await page.evaluate((id) => { const w = __train.tp().find((x) => x.id === id); __train.start(id); const t = +wkTarget.textContent.split("–")[0]; document.querySelector("#wkStop").click(); return { ease: w.ease, t, first: w.steps[0].a, txt: [...document.querySelectorAll("#train .wk small")].some((x) => /10 % leichter/.test(x.textContent)), again: __train.advice() }; }, hard.id);
+  check("F42", "Deutlich ermüdet (Frische unter −25) → Vorschlag, die nächste harte Einheit 10 % leichter zu fahren; Vorgaben sinken", hard.tsb < -25 && /deutlich ermüdet/.test(hard.adv || "") && hard.btn === "10 % leichter machen" && eased.ease === 0.9 && eased.txt && Math.abs(eased.t - Math.round(eased.first * 0.9 * 250)) <= 1 && !eased.again, `Frische ${hard.tsb} · ${hard.adv} · erstes Ziel ${eased.t} W`);
+  await page.evaluate(() => { localStorage.setItem("kp_adv", ""); });
+  // --- Formkurve ---
+  await page.evaluate(() => document.querySelector("#formBox").scrollIntoView({ block: "center" })); await page.waitForTimeout(500);
+  const f0 = await page.evaluate(() => { const b = document.querySelector("#formBox"), svg = b.querySelector("svg"), r = svg.getBoundingClientRect();
+    svg.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: r.left + r.width * 0.4, clientY: r.top + 40, pointerType: "touch" }));
+    return { tiles: [...b.querySelectorAll(".tile")].map((t) => t.querySelector("span").textContent + " " + t.querySelector("b").textContent), lines: b.querySelectorAll("path.ln").length, legend: b.querySelector(".legend").textContent, ends: [...b.querySelectorAll("text.end")].map((t) => t.textContent),
+      tip: b.querySelector(".tip").textContent, rows: b.querySelectorAll("table tr").length, hint: [...b.querySelectorAll(".hint")].pop().textContent, over: b.scrollWidth > b.clientWidth + 1 }; });
+  await page.screenshot({ path: path.join(SHOTS, "training-form.png") });
+  check("F43", "Formkurve: Fitness, Ermüdung und Frische als Kennzahlen, zwei beschriftete Linien über acht Wochen, Tageswerte per Fingertipp, Tabelle", f0.tiles.length === 3 && /^Fitness \d+$/.test(f0.tiles[0]) && /^Frische [+−]?\d+$/.test(f0.tiles[2]) && f0.lines === 2 && f0.legend === "FitnessErmüdung" && f0.ends.length === 2 && /Fitness \d+ · Ermüdung \d+ · Frische/.test(f0.tip) && f0.rows === 9 && /geschätzt/.test(f0.hint) && !f0.over,
+    `${f0.tiles.join(", ")} · ${f0.tip}`);
+  await page.evaluate(() => { document.documentElement.classList.add("dark"); }); await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(SHOTS, "training-form-dunkel.png") });
+  check("N5", "Keine Skriptfehler", page.errs.length === 0, page.errs.join("; "));
+  await ctx.close();
+}
+
 // Rollentrainer: Smart-Trainer steuern, Rollen-Fassungen, Aufzeichnung ohne GPS
 async function testIndoor(browser) {
   console.log("\nRollentrainer: Widerstand folgt dem Plan, Rollen-Einheiten, Aufzeichnung ohne GPS");
@@ -704,7 +792,7 @@ let URL;
   fs.mkdirSync(SHOTS, { recursive: true });
   const browser = await chromium.launch();
   const only = process.argv.find((a) => a.startsWith("--only="));
-  const tests = { kom: testKomSimulation, rad: testBikeComputerAndKom, nav: testNavigation, live: testLiveKoms, robust: testRobust, pop: testSegPopup, native: testNative, rolle: testIndoor, strava: testStrava, plan: testTraining };
+  const tests = { kom: testKomSimulation, rad: testBikeComputerAndKom, nav: testNavigation, live: testLiveKoms, robust: testRobust, pop: testSegPopup, native: testNative, rolle: testIndoor, plus: testPlus, strava: testStrava, plan: testTraining };
   try {
     for (const [k, t] of Object.entries(tests)) if (!only || only === "--only=" + k) await t(browser);
     if (ONLINE) await testOnline(browser);

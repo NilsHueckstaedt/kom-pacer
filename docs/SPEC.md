@@ -48,6 +48,11 @@ Jede Anforderung hat eine Nummer; die Tests in `web/tests/e2e.js` nennen die Num
 | F36 | Eingebauter 12-Wochen-Trainingsplan ab dem ersten Montag im Januar: drei Blöcke (Grundlage, Aufbau, KOM-Schärfe) mit je einer Erholungswoche, über 20 verschiedene Einheiten mit Begründung, Vorgaben in Prozent der FTP; Trainings-Reiter zeigt die nächste Einheit, den Plan nach Wochen und eigene Trainings; FTP-Test schlägt neue FTP vor; Plan verschiebbar. Menü in vier Bereiche gegliedert | „Überlege dir einen Trainingsplan für mich ab Januar und integriere ihn mit verschiedenen Einheiten“, „Räum die App etwas auf“ |
 | F37 | Rollentrainer: Schalter „Auf der Rolle fahren“ – Aufzeichnung ohne GPS (Tempo und Strecke aus der Leistung, Pause ohne Tritt, Strava-Upload als Indoor-Fahrt), Vorgaben auf 93 % der FTP gesenkt (einstellbar), lange Ausfahrten durch kürzere Rollen-Einheiten ersetzt; Smart-Trainer über Bluetooth (FTMS) stellt den Widerstand auf die Ziel-Watt, Leistung bevorzugt vom Powermeter am Rad | „Mach den Plan auch für den Rollentrainer nutzbar“, „auf der Rolle schaffe ich nicht so viel Leistung“, „Wahoo KICKR ROLLR … Rennrad mit Powermeter“ |
 | F38 | Ruhige, flache Oberfläche im Stil von iOS (Systemschrift, eine Akzentfarbe, gruppierte Listen, iOS-Schalter, durchscheinende Leisten, helles und dunkles Design); Wischen wechselt den Reiter (außer auf der Karte, in Eingaben, im laufenden Segment oder Training); kurze Übergänge beim Reiterwechsel, Aufklappen und bei Zustandswechseln, abschaltbar über „Bewegung reduzieren“ in iOS | „minimalistisch Look wie bei Apple“, „schöne Animationen, wenn man wischt oder sich was ändert“ |
+| F39 | Bester Tag für ein Segment: aus der Windvorhersage der nächsten sechs Tage je Tag die günstigste Stunde (7–20 Uhr) und die dann nötige Leistung; der leichteste Tag ist hervorgehoben. Geladen wird erst auf Tipp | „Bester Tag für einen KOM“ |
+| F40 | KOM-Runde: Knopf auf der Karte schlägt bis zu drei beim heutigen Wind machbare Segmente im Umkreis von 12 km vor und führt als Route über jedes Segment und zurück zum Standort | „KOM-Routen“ |
+| F41 | Fahrten aus Strava haken Planeinheiten ab: gleiche Tag (sonst ±1 Tag), mindestens 60 % der geplanten Dauer; Abruf höchstens alle drei Stunden beim Öffnen des Trainings-Reiters. Der FTP-Test zählt nur in der App | „Fertige Fahrten aus Strava abhaken“ |
+| F42 | Der Plan schlägt Anpassungen vor und ändert nichts von selbst: mehrere offene Einheiten → Plan schieben; eine offene → auslassen; deutliche Ermüdung (Frische unter −25) oder klar verfehltes Ziel → nächste harte Einheit 10 % leichter | „Plan passt sich an“ |
+| F43 | Formkurve aus den Strava-Fahrten der letzten sechs Monate: Fitness (42 Tage), Ermüdung (7 Tage), Frische als Kennzahlen, Verlauf über acht Wochen, Tageswerte per Fingertipp, Wochentabelle | „Formkurve“ |
 
 ### Nicht funktional
 
@@ -141,6 +146,11 @@ nachgebildeten Bluetooth-Sensoren und nachgebildeten Diensten. Mit `--online` zu
 | F36 | ja | ob Umfang und Härte zur tatsächlichen Form passen |
 | F37 | ja, mit nachgebildetem Trainer | Steuerung des echten KICKR ROLLR, Upload einer Fahrt ohne GPS zu Strava |
 | F38 | Wischen und Funktionserhalt ja; das Aussehen nur per Screenshot | Wirkung und Flüssigkeit der Animationen auf dem echten iPhone |
+| F39 | ja, mit nachgebildeter Vorhersage | echte Vorhersage und ob der Tag in der Praxis stimmt |
+| F40 | ja, mit nachgebildetem Routendienst | ob die echte Route das Segment in der richtigen Richtung trifft |
+| F41 | ja, mit nachgebildeter Strava-Liste | Abgleich mit dem echten Konto |
+| F42 | ja | – |
+| F43 | ja, mit nachgebildeten Fahrten; Aussehen per Screenshot | Werte mit dem echten Konto |
 | N3, N5 | ja | – |
 | N7, N8 | ja | Offline-Start auf dem iPhone (Safari und Home-Bildschirm) |
 | N9 | nein (nur über die übrigen Tests abgesichert) | tatsächlicher Akkuverbrauch auf dem iPhone |

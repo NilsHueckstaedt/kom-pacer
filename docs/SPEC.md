@@ -55,6 +55,8 @@ Jede Anforderung hat eine Nummer; die Tests in `web/tests/e2e.js` nennen die Num
 | F43 | Formkurve aus den Strava-Fahrten der letzten sechs Monate: Fitness (42 Tage), Ermüdung (7 Tage), Frische als Kennzahlen, Verlauf über acht Wochen, Tageswerte per Fingertipp, Wochentabelle | „Formkurve“ |
 | F44 | Der KOM-Reiter nennt beim nächsten Segment, ob es machbar ist (wie das Segment-Blatt der Karte) | Prüfrunde 1 |
 | F45 | Datensicherung im Menü: Einstellungen, Plan, Segmente und Bestwerte als Datei sichern und wieder einlesen; Strava-Schlüssel und laufende Aufzeichnung sind nicht enthalten | Prüfrunde 1 |
+| F46 | Ansagen im Segment: Start mit Ziel-Leistung, alle 15 s der Stand zum Plan, „Noch 200 Meter“; abschaltbar über „Ansagen“ | Prüfrunde 2 |
+| F47 | Daten-Reiter zeigt die Leistungszone (aus der FTP) und, wenn ein Maximalpuls eingetragen ist, die Pulszone | Prüfrunde 2 |
 
 ### Nicht funktional
 
@@ -155,6 +157,8 @@ nachgebildeten Bluetooth-Sensoren und nachgebildeten Diensten. Mit `--online` zu
 | F43 | ja, mit nachgebildeten Fahrten; Aussehen per Screenshot | Werte mit dem echten Konto |
 | F44 | ja | – |
 | F45 | ja (Inhalt und Einlesen); das Teilen der Datei nicht | Teilen-Dialog in Bluefy und in der iPhone-App |
+| F46 | ja (Texte und Zeitpunkte); der Ton nicht | Sprachausgabe am iPhone, vor allem bei gesperrtem Bildschirm |
+| F47 | ja | – |
 | N3, N5 | ja | – |
 | N7, N8 | ja | Offline-Start auf dem iPhone (Safari und Home-Bildschirm) |
 | N9 | nein (nur über die übrigen Tests abgesichert) | tatsächlicher Akkuverbrauch auf dem iPhone |

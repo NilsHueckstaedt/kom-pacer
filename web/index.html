@@ -460,6 +460,11 @@
   #formBox th:first-child, #formBox td:first-child { text-align:left; }
   #formBox details.tbl + .hint { margin:8px 0 0; padding:0; }
   #komVerdict { font-size:15px; font-weight:600; text-align:center; margin-top:8px; }
+  /* Zonen: farbiger Punkt vor dem Namen – die Zone steht immer auch als Text da */
+  #nowRow .lbl[data-z]:not([data-z=""]) { color:var(--fg); }
+  #nowRow .lbl[data-z]:not([data-z=""])::before { content:""; display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:5px; background:var(--dim); transition:background-color .3s; }
+  #nowRow .lbl[data-z="2"]::before { background:var(--blu); } #nowRow .lbl[data-z="3"]::before { background:var(--grn); }
+  #nowRow .lbl[data-z="4"]::before { background:var(--yel); } #nowRow .lbl[data-z="5"]::before { background:#ff9500; } #nowRow .lbl[data-z="6"]::before { background:var(--red); }
 </style>
 </head>
 <body>
@@ -512,8 +517,8 @@
   <div id="dtop"><span id="clock">–:–</span><span id="sens"><i id="sPow"></i>Leistung<i id="sHr"></i>Puls<i id="sGps"></i><span id="gpsq">GPS –</span></span></div>
   <div id="spdBox" class="card"><div id="spd">0.0</div><div class="lbl">km/h</div></div>
   <div id="nowRow">
-    <div class="card"><div class="v"><span id="dPow">–</span><small>W</small></div><div class="lbl">Leistung</div></div>
-    <div class="card"><div class="v"><span id="dHr">–</span><small>bpm</small></div><div class="lbl">Puls</div></div>
+    <div class="card"><div class="v"><span id="dPow">–</span><small>W</small></div><div class="lbl" id="dPowLbl">Leistung</div></div>
+    <div class="card"><div class="v"><span id="dHr">–</span><small>bpm</small></div><div class="lbl" id="dHrLbl">Puls</div></div>
     <div class="card"><div class="v"><span id="dCad">–</span><small>rpm</small></div><div class="lbl">Trittfrequenz</div></div>
   </div>
   <div id="tripBox" class="card">
@@ -688,7 +693,7 @@
     <p class="hint" id="pcInfo"></p>
     <div class="grid">
       <div><label for="ftp">FTP Watt</label><input class="f" id="ftp" inputmode="decimal"></div>
-      <div></div>
+      <div><label for="hrmax">Maximalpuls (für Pulszonen)</label><input class="f" id="hrmax" inputmode="numeric" placeholder="z. B. 185"></div>
       <div><label for="weight">Körpergewicht kg</label><input class="f" id="weight" inputmode="decimal"></div>
       <div><label for="bike">Rad + Ausrüstung kg</label><input class="f" id="bike" inputmode="decimal"></div>
       <div><label for="cda">Aerodynamik CdA m²</label><input class="f" id="cda" inputmode="decimal"></div>

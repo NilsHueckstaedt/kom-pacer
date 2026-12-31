@@ -588,6 +588,14 @@ async function testPlus(browser) {
     `${f0.tiles.join(", ")} · ${f0.tip}`);
   await page.evaluate(() => { document.documentElement.classList.add("dark"); }); await page.waitForTimeout(300);
   await page.screenshot({ path: path.join(SHOTS, "training-form-dunkel.png") });
+  // --- KOM-Reiter: Einschätzung; Datensicherung ---
+  await page.click('#tabs button[data-v="ride"]'); await page.waitForTimeout(1500);
+  const kv = await page.evaluate(() => ({ t: komVerdict.textContent, c: komVerdict.className }));
+  check("F44", "KOM-Reiter nennt, ob das nächste Segment machbar ist", /^(Machbar|Knapp machbar|Sehr schwer|Derzeit außer Reichweite).* \(\d+ % deiner Leistung\)$/.test(kv.t) && /ok|warn|bad/.test(kv.c), kv.t);
+  const bk = await page.evaluate(() => { localStorage.setItem("kp_cfg", JSON.stringify(__kp.cfg())); const b = __kp.backupData(), keys = Object.keys(b.data), cfg = JSON.parse(b.data.kp_cfg); cfg.ftp = 261; b.data.kp_cfg = JSON.stringify(cfg); b.data.kp_strava = '{"secret":"x"}';
+    const bad = [__kp.restore("kein json"), __kp.restore('{"app":"anders","data":{}}')], ok = __kp.restore(JSON.stringify(b));
+    return { keys, bad, ok, ftp: JSON.parse(localStorage.getItem("kp_cfg")).ftp, strava: JSON.parse(localStorage.getItem("kp_strava")).access }; });
+  check("F45", "Datensicherung enthält Einstellungen, Plan und Segmente, aber keine Strava-Schlüssel; Einlesen stellt sie wieder her, Fremddateien werden abgelehnt", bk.keys.includes("kp_cfg") && bk.keys.includes("kp_tp") && bk.keys.includes("kp_segs") && !bk.keys.includes("kp_strava") && !bk.keys.includes("kp_token") && bk.bad.every((x) => /keine Sicherung/.test(x)) && bk.ok === "" && bk.ftp === 261 && bk.strava === "TOK", `${bk.keys.length} Einträge · FTP nach dem Einlesen ${bk.ftp}`);
   check("N5", "Keine Skriptfehler", page.errs.length === 0, page.errs.join("; "));
   await ctx.close();
 }

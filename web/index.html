@@ -459,6 +459,7 @@
   #formBox th { font-weight:400; color:var(--dim); font-size:12px; text-align:right; padding:4px 0; } #formBox td { text-align:right; padding:5px 0; border-top:.5px solid var(--line); }
   #formBox th:first-child, #formBox td:first-child { text-align:left; }
   #formBox details.tbl + .hint { margin:8px 0 0; padding:0; }
+  #komVerdict { font-size:15px; font-weight:600; text-align:center; margin-top:8px; }
 </style>
 </head>
 <body>
@@ -553,6 +554,7 @@
       <div><b id="kNeed">–</b><span>Ø Watt nötig</span></div>
     </div>
     <div id="komMeta"></div>
+    <div id="komVerdict"></div>
   </div>
   <div id="komNext"></div>
   <div id="wind"></div>
@@ -717,6 +719,12 @@
     <summary><h2>Diagnose &amp; Test</h2><span class="sum" id="secDiagSum"></span></summary>
     <p class="hint" id="diagInfo"></p>
     <p class="hint" id="diagErr" style="white-space:pre-wrap; word-break:break-word"></p>
+    <h3 class="sub">Datensicherung</h3>
+    <button class="btn" id="backupBtn">Daten sichern</button>
+    <button class="btn" id="restoreBtn">Sicherung einlesen</button>
+    <input type="file" id="restoreFile" accept="application/json,.json" hidden>
+    <p class="hint" id="backupInfo">Sichert Einstellungen, Trainingsplan, Segmente und Bestwerte in eine Datei – etwa für den Umzug in die iPhone-App. Die Strava-Schlüssel sind nicht enthalten; Strava verbindest du dort neu.</p>
+    <h3 class="sub">Test</h3>
     <button class="btn" id="sim">Probefahrt simulieren</button>
     <button class="btn" id="diagClear">Fehlerprotokoll leeren</button>
     <button class="btn" id="diagReload">App neu laden</button>

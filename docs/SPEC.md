@@ -53,6 +53,8 @@ Jede Anforderung hat eine Nummer; die Tests in `web/tests/e2e.js` nennen die Num
 | F41 | Fahrten aus Strava haken Planeinheiten ab: gleiche Tag (sonst ±1 Tag), mindestens 60 % der geplanten Dauer; Abruf höchstens alle drei Stunden beim Öffnen des Trainings-Reiters. Der FTP-Test zählt nur in der App | „Fertige Fahrten aus Strava abhaken“ |
 | F42 | Der Plan schlägt Anpassungen vor und ändert nichts von selbst: mehrere offene Einheiten → Plan schieben; eine offene → auslassen; deutliche Ermüdung (Frische unter −25) oder klar verfehltes Ziel → nächste harte Einheit 10 % leichter | „Plan passt sich an“ |
 | F43 | Formkurve aus den Strava-Fahrten der letzten sechs Monate: Fitness (42 Tage), Ermüdung (7 Tage), Frische als Kennzahlen, Verlauf über acht Wochen, Tageswerte per Fingertipp, Wochentabelle | „Formkurve“ |
+| F44 | Der KOM-Reiter nennt beim nächsten Segment, ob es machbar ist (wie das Segment-Blatt der Karte) | Prüfrunde 1 |
+| F45 | Datensicherung im Menü: Einstellungen, Plan, Segmente und Bestwerte als Datei sichern und wieder einlesen; Strava-Schlüssel und laufende Aufzeichnung sind nicht enthalten | Prüfrunde 1 |
 
 ### Nicht funktional
 
@@ -151,6 +153,8 @@ nachgebildeten Bluetooth-Sensoren und nachgebildeten Diensten. Mit `--online` zu
 | F41 | ja, mit nachgebildeter Strava-Liste | Abgleich mit dem echten Konto |
 | F42 | ja | – |
 | F43 | ja, mit nachgebildeten Fahrten; Aussehen per Screenshot | Werte mit dem echten Konto |
+| F44 | ja | – |
+| F45 | ja (Inhalt und Einlesen); das Teilen der Datei nicht | Teilen-Dialog in Bluefy und in der iPhone-App |
 | N3, N5 | ja | – |
 | N7, N8 | ja | Offline-Start auf dem iPhone (Safari und Home-Bildschirm) |
 | N9 | nein (nur über die übrigen Tests abgesichert) | tatsächlicher Akkuverbrauch auf dem iPhone |

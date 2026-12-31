@@ -675,6 +675,8 @@
       $("kNeed").textContent = Math.round(i.need);
       $("komMeta").textContent = `Ø ${i.kmh.toFixed(1).replace(".", ",")} km/h nötig` +
         (Math.abs(i.hw) >= 0.3 ? (i.hw > 0 ? ` · Gegenwind ${i.hw.toFixed(1).replace(".", ",")} m/s` : ` · Rückenwind ${(-i.hw).toFixed(1).replace(".", ",")} m/s`) : " · kaum Wind");
+      const b = segBrief(c.seg), vt = `${b.verdict} (${b.pct} % deiner Leistung)`, ve = $("komVerdict");
+      if (ve.textContent !== vt) { ve.textContent = vt; ve.className = b.cls; }
     }
     const box = $("komNext");
     box.innerHTML = "";
@@ -784,7 +786,7 @@
   const resumed = !!rec.on && Date.now() - recLastT < 30 * 60000;
   rec.on = resumed;
   const saveRec = () => { if (!store.set("kp_rec", rec) && !saveRec.warned) { saveRec.warned = true; toast("Speicher voll – bitte Fahrt speichern oder exportieren."); } };
-  const flush = () => { if (rec.samples.length) saveRec(); if (segSave) saveSegs(); };
+  const flush = () => { if (restore.done) return; if (rec.samples.length) saveRec(); if (segSave) saveSegs(); };
   window.addEventListener("pagehide", flush);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flush(); });
   let recLast = null, altS = null, altRef = null, recTicks = 0;
@@ -864,6 +866,36 @@
     a.href = URL.createObjectURL(file); a.download = name;
     document.body.append(a); a.click(); a.remove();
   }
+  // Datensicherung: Einstellungen, Plan, Segmente und Bestwerte als Datei – ohne Strava-Schlüssel und ohne laufende Aufzeichnung
+  const NOSAVE = ["kp_strava", "kp_token", "kp_rec", "kp_err", "kp_run", "kp_adv"];
+  function backupData() {
+    flush(); const data = {};
+    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (/^kp_/.test(k) && !NOSAVE.includes(k)) data[k] = localStorage.getItem(k); }
+    return { app: "kom-pacer", v: 1, at: new Date().toISOString(), data };
+  }
+  async function backup() {
+    const name = "kom-pacer-sicherung-" + new Date().toISOString().slice(0, 10) + ".json", file = new File([JSON.stringify(backupData())], name, { type: "application/json" });
+    try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); return; } } catch (e) { if (e && e.name === "AbortError") return; }
+    const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = name; document.body.append(a); a.click(); a.remove();
+  }
+  function restore(text) {
+    let o; try { o = JSON.parse(text); } catch (e) { o = null; }
+    if (!o || o.app !== "kom-pacer" || !o.data || typeof o.data !== "object") return "Das ist keine Sicherung von KOM Pacer.";
+    const keys = Object.keys(o.data).filter((k) => /^kp_/.test(k) && !NOSAVE.includes(k) && typeof o.data[k] === "string");
+    if (!keys.length) return "Die Sicherung ist leer.";
+    for (const k of keys) { try { JSON.parse(o.data[k]); } catch (e) { return "Die Sicherung ist beschädigt."; } }
+    for (const k of keys) localStorage.setItem(k, o.data[k]);
+    restore.done = true;                    // danach nichts mehr zurückschreiben, sonst überschreibt der alte Stand die Sicherung
+    return "";
+  }
+  $("backupBtn").onclick = backup;
+  $("restoreBtn").onclick = () => $("restoreFile").click();
+  $("restoreFile").onchange = async () => {
+    const f = $("restoreFile").files[0]; if (!f) return;
+    const err = restore(await f.text()); $("restoreFile").value = "";
+    if (err) { $("backupInfo").textContent = err; $("backupInfo").className = "hint bad"; return; }
+    location.reload();
+  };
   function discardRide() {
     rec = { on: false, start: 0, samples: [], dist: 0, mov: 0, elev: 0, pSum: 0, pN: 0 };
     altS = altRef = recLast = null;
@@ -1045,6 +1077,6 @@
   }, { passive: true });
   // Kurze Betonung, wenn sich etwas Wichtiges ändert (Zielwert, Modus) – läuft als CSS-Animation, kostet keinen Dauerstrom
   function pulse(el) { if (!el) return; el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop"); }
-  window.__kp = { bestDays, komRound, stravaGet, pulse, bleWhy, indoor: () => indoor, setIndoor, feedPower, onPower, powerCap, powerCurve, bestPowers, segBrief, awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
+  window.__kp = { backupData, restore, bestDays, komRound, stravaGet, pulse, bleWhy, indoor: () => indoor, setIndoor, feedPower, onPower, powerCap, powerCurve, bestPowers, segBrief, awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
     power: () => live(blePower, bleAt, nowFn()), store, show };
 })();

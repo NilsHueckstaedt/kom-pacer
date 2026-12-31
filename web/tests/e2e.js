@@ -590,6 +590,14 @@ async function testPlus(browser) {
     `${f0.tiles.join(", ")} · ${f0.tip}`);
   await page.evaluate(() => { document.documentElement.classList.add("dark"); }); await page.waitForTimeout(300);
   await page.screenshot({ path: path.join(SHOTS, "training-form-dunkel.png") });
+  // --- Menü: erste Schritte, Zahlenformat, Tippflächen ---
+  await page.click('#tabs button[data-v="setup"]'); await page.waitForTimeout(500);
+  const g0 = await page.evaluate(() => ({ head: document.querySelector("#guide .gh b").textContent, rows: [...document.querySelectorAll("#guide .gs")].map((r) => r.querySelector("span").textContent + (r.classList.contains("done") ? " ✓" : "")), bike: bike.value,
+    hit: (() => { const s = document.querySelector("#secRide > summary"), r = s.getBoundingClientRect(), e = document.elementFromPoint(r.left + 40, r.top - 9); return !!e && e.closest("summary") === s && r.height + 24 >= 44; })() }));
+  await page.click("#guide .gs:first-of-type"); await page.waitForTimeout(300);
+  const g1 = await page.evaluate(() => { const o = secSens.open; document.querySelector("#guide .gh button").click(); return { o, hidden: guide.style.display === "none" }; });
+  check("F48", "Menü zeigt „Erste Schritte“ mit Stand (Strava verbunden ✓), ein Tipp öffnet den Abschnitt, „Ausblenden“ blendet aus", g0.head === "Erste Schritte · noch 2" && g0.rows.join("|") === "Powermeter koppeln|Strava verbinden ✓|FTP und Gewicht prüfen" && g1.o && g1.hidden, g0.head + " · " + g0.rows.join(", "));
+  check("N8", "Zahlen im Menü in deutscher Schreibweise (10,5 kg); Abschnittszeilen sind auf mindestens 44 px Höhe antippbar", g0.bike === "10,5" && g0.hit, `Rad ${g0.bike} kg`);
   // --- KOM-Reiter: Einschätzung; Datensicherung ---
   await page.click('#tabs button[data-v="ride"]'); await page.waitForTimeout(1500);
   const kv = await page.evaluate(() => ({ t: komVerdict.textContent, c: komVerdict.className }));

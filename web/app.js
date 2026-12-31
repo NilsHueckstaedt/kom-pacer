@@ -737,9 +737,24 @@
   // Sensoren über Bluetooth LE: Powermeter (Leistung + Trittfrequenz) und Pulsgurt.
   // 3-Sekunden-Mittel für die Leistung, automatische Neuverbindung.
   let bleBuf = [], cad = null, cadAt = 0, lastCrank = null, hr = null, hrAt = 0;
+  let hadPm = store.get("kp_had_pm", false);
+  // Erste Schritte: drei Punkte oben im Menü, bis alles erledigt oder ausgeblendet ist
+  function renderGuide() {
+    const box = $("guide"), steps = [
+      ["Powermeter koppeln", "Ohne Leistungswert schätzt die App nur.", hadPm, "secSens"],
+      ["Strava verbinden", "Dann kommen KOMs, Bestwerte und Fahrten von selbst.", !!(window.__strava && window.__strava.connected()), "secStrava"],
+      ["FTP und Gewicht prüfen", "Danach richten sich Plan und Machbarkeit.", localStorage.getItem("kp_cfg") != null, "secRider"]];
+    const open = steps.filter((x) => !x[2]).length;
+    if (!open || store.get("kp_guide_off", false)) { box.style.display = "none"; return; }
+    box.style.display = ""; box.textContent = "";
+    const h = document.createElement("div"); h.className = "gh"; const t = document.createElement("b"); t.textContent = `Erste Schritte · noch ${open}`; const x = document.createElement("button"); x.textContent = "Ausblenden"; x.onclick = () => { store.set("kp_guide_off", true); renderGuide(); }; h.append(t, x); box.append(h);
+    for (const [name, why, done, sec] of steps) { const r = document.createElement("button"); r.className = "gs" + (done ? " done" : ""); const a = document.createElement("span"); a.textContent = name; const b = document.createElement("small"); b.textContent = done ? "Erledigt" : why; r.append(a, b);
+      r.onclick = () => { const d = $(sec); d.open = true; d.scrollIntoView({ behavior: "smooth", block: "start" }); }; box.append(r); }
+  }
   function onPower(ev) {
     const dv = ev.target.value, now = Date.now(), flags = dv.getUint16(0, true);
     bleBuf.push([now, dv.getInt16(2, true)]);
+    if (!hadPm) { hadPm = true; store.set("kp_had_pm", true); }
     bleBuf = bleBuf.filter((x) => now - x[0] <= 3000);
     blePower = bleBuf.reduce((a, x) => a + x[1], 0) / bleBuf.length;
     bleAt = nowFn();
@@ -997,7 +1012,7 @@
     curView = id;
     for (const v of document.querySelectorAll(".view")) v.classList.toggle("on", v.id === id);
     for (const b of document.querySelectorAll("#tabs button")) b.classList.toggle("on", b.dataset.v === id);
-    if (id === "setup") { fillForm(); renderList(); renderRecButtons(); renderAuto(); renderMenu(); }
+    if (id === "setup") { fillForm(); renderList(); renderRecButtons(); renderAuto(); renderMenu(); renderGuide(); }
     document.dispatchEvent(new CustomEvent("kp:view", { detail: id }));
   }
   // Kurzstatus je Menü-Abschnitt (zugeklappt sichtbar) und Diagnose
@@ -1026,7 +1041,7 @@
     }
   }
   const FIELDS = ["ftp", "weight", "bike", "cda", "crr", "margin", "wf", "mws", "mwd", "hrmax"];
-  function fillForm() { FIELDS.forEach((f) => ($(f).value = cfg[f])); $("token").value = store.get("kp_token", ""); }
+  function fillForm() { FIELDS.forEach((f) => ($(f).value = String(cfg[f]).replace(".", ","))); /* deutsche Schreibweise: 10,5 statt 10.5 */ $("token").value = store.get("kp_token", ""); }
   function readForm() {
     FIELDS.forEach((f) => { const v = $(f).value.trim().replace(",", "."); cfg[f] = v === "" ? (f === "mws" || f === "mwd" ? "" : DEF[f]) : v; });
     store.set("kp_cfg", cfg);

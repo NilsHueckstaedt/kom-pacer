@@ -331,7 +331,7 @@
         hint.textContent = "Trainer getrennt.";
       });
       await attach();
-    } catch (e) { if (!e || e.name !== "NotFoundError") hint.textContent = "Verbindung nicht möglich: " + (e.message || e); }
+    } catch (e) { hint.textContent = kp.bleWhy(e); }
   }
 
   function tick() {

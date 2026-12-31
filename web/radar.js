@@ -73,7 +73,7 @@
       });
       try { await attach(); }
       catch (e) { status(`„${dev.name || "Gerät"}“ bietet den Radar-Dienst nicht über Bluetooth an (${e.message || e}).`); }
-    } catch (e) { if (!e || e.name !== "NotFoundError") status("Verbindung nicht möglich: " + (e.message || e)); }
+    } catch (e) { status(kp.bleWhy(e)); }
   }
 
   // Probe: ein Auto nähert sich von 140 m, damit man Anzeige und Ton kennt

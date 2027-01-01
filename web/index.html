@@ -109,6 +109,10 @@
   #nowRow > div { display:flex; flex-direction:column; justify-content:center; align-items:center; padding:2px; }
   #nowRow .v { font-size:min(11vw, 6.6vh); font-weight:700; font-variant-numeric:tabular-nums; line-height:1.05; white-space:nowrap; }
   #nowRow .lbl, #tripBox .lbl { font-size:11px; margin-top:2px; }
+  #resBar { width:70%; height:4px; border-radius:2px; background:var(--fill); margin-top:5px; overflow:hidden; }
+  #resBar i { display:block; height:100%; border-radius:2px; background:var(--grn); transition:width .6s linear; }
+  #resBar[data-l="warn"] i { background:var(--yel); } #resBar[data-l="bad"] i { background:var(--red); }
+  #nowRow #resTxt { font-size:10px; margin-top:2px; }
   #tripBox { flex:2 1 0; min-height:0; display:flex; flex-direction:column; padding:8px 12px 10px; }
   #tripLbl { color:var(--accent); }
   #tripMain { flex:1.4 1 0; min-height:0; display:grid; grid-template-columns:1fr 1fr; align-items:center; text-align:center; }
@@ -466,6 +470,11 @@
   #anaBox .tile span { font-size:14px; } #anaBox .tile small { font-size:12px; color:var(--dim); }
   #anaBox .tile small.ok { color:var(--grn); }
   .chart .grid.zero { stroke:var(--dim); }
+  #komDeep { font-size:13px; color:var(--dim); text-align:center; line-height:1.35; margin-top:4px; } #komDeep:empty { display:none; }
+  #segSheet .deep { font-size:14px; color:var(--dim); margin:6px 0 2px; line-height:1.35; }
+  #komCan .sugg { background:var(--fill); border-radius:12px; padding:12px; margin:10px 0 6px; }
+  #komCan .sugg b { font-size:13px; color:var(--accent); font-weight:600; } #komCan .sugg p { margin:4px 0 0; font-size:15px; line-height:1.35; }
+  #komCan .sugg button { margin-top:10px; width:100%; border:0; border-radius:10px; padding:11px 8px; min-height:44px; font:inherit; font-size:15px; font-weight:600; background:var(--accent); color:var(--accent-fg); }
   #komCan { padding:6px 16px 14px; margin-bottom:12px; }
   #komCan > .hint { margin:10px 0 0; padding:0; }
   #komCan .formHint { margin:10px 0 4px; font-size:14px; } #komCan .formHint.ok { color:var(--grn); } #komCan .formHint.warn { color:var(--yel); }
@@ -590,7 +599,7 @@
   <div id="dtop"><span id="clock">–:–</span><span id="sens"><i id="sPow"></i>Leistung<i id="sHr"></i>Puls<i id="sGps"></i><span id="gpsq">GPS –</span></span></div>
   <div id="spdBox" class="card"><div id="spd">0.0</div><div class="lbl">km/h</div></div>
   <div id="nowRow">
-    <div class="card"><div class="v"><span id="dPow">–</span><small>W</small></div><div class="lbl" id="dPowLbl">Leistung</div></div>
+    <div class="card"><div class="v"><span id="dPow">–</span><small>W</small></div><div class="lbl" id="dPowLbl">Leistung</div><div id="resBar" role="img" style="display:none"><i></i></div><div class="lbl" id="resTxt" style="display:none"></div></div>
     <div class="card"><div class="v"><span id="dHr">–</span><small>bpm</small></div><div class="lbl" id="dHrLbl">Puls</div></div>
     <div class="card"><div class="v"><span id="dCad">–</span><small>rpm</small></div><div class="lbl">Trittfrequenz</div></div>
   </div>
@@ -634,6 +643,7 @@
     </div>
     <div id="komMeta"></div>
     <div id="komVerdict"></div>
+    <div id="komDeep"></div>
   </div>
   <div id="komNext"></div>
   <div id="wind"></div>

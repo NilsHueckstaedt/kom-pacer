@@ -46,7 +46,7 @@ async function offline(page, routeCoords) {
     // Vorhersage: sechs Tage, jeden Tag Wind aus einer anderen Richtung
     const h = { time: [], wind_speed_10m: [], wind_direction_10m: [], temperature_2m: [], precipitation_probability: [] }, d0 = new Date(); d0.setHours(0, 0, 0, 0);
     for (let i = 0; i < 144; i++) { const d = new Date(d0.getTime() + i * 3600000), p = (n) => String(n).padStart(2, "0");
-      h.time.push(`${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:00`); h.wind_speed_10m.push(6); h.wind_direction_10m.push([270, 90, 0, 180, 45, 315][Math.floor(i / 24)]); h.temperature_2m.push(8); h.precipitation_probability.push(i < 24 ? 60 : 10); }
+      h.time.push(`${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:00`); h.wind_speed_10m.push(6); h.wind_direction_10m.push([270, 90, 0, 180, 45, 315][Math.floor(i / 24)]); h.temperature_2m.push(8); h.precipitation_probability.push(i < 48 ? 60 : 10); }
     r.fulfill({ contentType: "application/json", body: JSON.stringify({ hourly: h }) });
   });
   await page.route(/api\.rainviewer\.com/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ host: "https://tilecache.rainviewer.com",
@@ -113,7 +113,7 @@ async function testBikeComputerAndKom(browser) {
       sawDash = { spd: await num(page, "spd"), pow: await num(page, "dPow"), hr: await num(page, "dHr"), cad: await num(page, "dCad"), strip: await txt(page, "komStrip"),
         kom: await page.evaluate(() => ({ name: segname.textContent, badge: komBadge.textContent, when: komWhen.textContent, len: kLen.textContent, grade: kGrade.textContent, kom: kKom.textContent, need: +kNeed.textContent, meta: komMeta.textContent, next: komNext.textContent, soll: +target.textContent })) };
       await page.screenshot({ path: path.join(SHOTS, "daten.png") });
-      await page.click('#tabs button[data-v="ride"]'); await page.screenshot({ path: path.join(SHOTS, "kom-anfahrt.png") }); layApproach = await page.evaluate(RIDE_LAYOUT); await page.click('#tabs button[data-v="dash"]');
+      await page.click('#tabs button[data-v="ride"]'); await page.screenshot({ path: path.join(SHOTS, "kom-anfahrt.png") }); layApproach = await page.evaluate(RIDE_LAYOUT); await page.evaluate(() => { (window.__subs = window.__subs || []).push(sub.textContent); }); await page.click('#tabs button[data-v="dash"]');
     }
     if (i === 40) {
       sawKom = await page.evaluate(() => ({ view: document.querySelector(".view.on").id, state: __kp.S.state, soll: +target.textContent, ist: +ist.textContent, lbl: istLbl.textContent, rest: rest.textContent, needle: parseFloat(needle.style.left), badge: komBadge.textContent, when: komWhen.textContent,
@@ -127,6 +127,9 @@ async function testBikeComputerAndKom(browser) {
   check("F28", "Leistung und Puls bleiben auf dem KOM-Bildschirm sichtbar", sawKom.live === "410/171", sawKom.live);
   const k = sawDash.kom;
   check("N10", "KOM-Reiter bei der Anfahrt: Karte zum nächsten KOM, Start-Leistung und Folgesegmente überlagern sich nicht", !!layApproach && layApproach.n >= 4 && !layApproach.clash && layApproach.inside && layApproach.below, layApproach ? `${layApproach.n} sichtbare Blöcke` : "nicht gesehen");
+  const fl = await page.evaluate(() => ({ said: __kp.said.filter((x) => /^Jetzt beschleunigen auf \d+$/.test(x)).length, subs: window.__subs || [], res: __kp.reserve(), bar: resBar.style.display !== "none" && resTxt.textContent, cp: __kp.cpModel() }));
+  check("F59", "Fliegender Start: vor dem Segment nennt die App das Tempo an der Linie und den Zeitgewinn, sagt das Beschleunigen an; passt das Tempo, steht das da", (fl.subs.some((x) => /^Anlauf: mit \d+ km\/h über die Linie spart \d+,\d s/.test(x)) || fl.subs.some((x) => /^Tempo passt/.test(x))) && fl.said <= 1, fl.subs.slice(0, 2).join(" | ") + ` · ${fl.said} Ansage(n)`);
+  check("F60", "Kraftreserve: sinkt oberhalb der Dauerleistung (410 W bei 250 W), steht als Balken unter der Leistung und im Segment neben dem Ziel", fl.res && fl.res.pct < 100 && fl.res.cp === 250 && /^Reserve \d+ %$/.test(fl.bar || ""), fl.res ? `Reserve ${fl.res.pct} %` : "–");
   check("F31", "KOM-Reiter vor dem Segment: Name, Entfernung und Zeit bis zum Start", /^Radbrücke/.test(k.name) && k.badge === "Nächster KOM" && /^in \d+ m · 0:\d\d min · ↑ (N|NO|O|SO|S|SW|W|NW)$/.test(k.when) && k.soll > 200, `${k.badge} ${k.when}`);
   check("F31", "Daten zum nächsten KOM: Länge, Steigung, KOM-Zeit, nötige Leistung und Tempo", /^6\d0 m$/.test(k.len) && /^[+−]\d,\d %$/.test(k.grade) && k.kom === "0:57" && k.need > 300 && k.need < 650 && /Ø \d\d,\d km\/h nötig/.test(k.meta), `${k.len} · ${k.grade} · KOM ${k.kom} · ${k.need} W · ${k.meta}`);
   check("F31", "Der übernächste KOM steht darunter", /^Danach: Von der Kuh zum Reiher[\d, ]+km · KOM 1:12$/.test(k.next), k.next);
@@ -173,7 +176,7 @@ async function testKomSimulation(browser) {
     await page.click("#sim");
     await page.waitForFunction(() => window.__simDone, null, { timeout: 60000 });
     const said = await page.evaluate(() => __kp.said.slice());
-    check("F46", "Ansagen im Segment: Start mit Ziel-Watt, Stand zum Plan, „Noch 200 Meter“", /^Segment gestartet\. Ziel \d+ Watt$/.test(said[0] || "") && said.some((t) => /Plan$/.test(t)) && said.includes("Noch 200 Meter"), said.join(" | "));
+    check("F46", "Ansagen im Segment: Start mit Ziel-Watt, Stand zum Plan, „Noch 200 Meter“", /^Segment gestartet\. Ziel \d+ Watt$/.test(said.filter((t) => !/^Jetzt beschleunigen auf \d+$/.test(t))[0] || "") && said.some((t) => /Plan$/.test(t)) && said.includes("Noch 200 Meter"), said.join(" | "));
     const r = await page.evaluate(() => ({ result: __kp.S.result, kom: __kp.S.seg.kom, big: target.textContent, status: document.getElementById("status").textContent }));
     check("F8", `${raw.name.slice(0, 28)}${wind ? " bei 4 m/s Wind" : ""}: Ankunft 1 s unter KOM (±0,7 s)`, Math.abs(r.result - (r.kom - 1)) < 0.7 && /unterboten/.test(r.status), `${r.result.toFixed(2)} s, KOM ${r.kom} s`);
     await ctx.close();
@@ -665,6 +668,16 @@ async function testPlus(browser) {
   const kc2 = await page.evaluate(() => ({ view: document.querySelector(".view.on").id, sheet: segSheet.style.display !== "none" && segSheet.querySelector(".t").textContent }));
   await page.evaluate(() => { const x = segSheet.querySelector(".x"); if (x) x.click(); document.querySelector("#komCan .star").click(); });
   check("F57", "Machbare KOMs: Liste nach nötiger Leistung sortiert (leichteste zuerst), Stern merkt ein Segment vor, setzt es nach oben und zeigt den besten Tag; Tipp öffnet es auf der Karte", kc0.n >= 1 && kc0.pct.every((p, i) => i === 0 || p >= kc0.pct[i - 1]) && kc0.pct.every((p) => p <= 112) && /^\d+ W$/.test(kc0.w) && kc1.first === kc0.last && kc1.on && kc1.fav === 1 && /^Bester Tag: .* Uhr · .* · \d+ W \(\d+ %\)$/.test(kc1.day || "") && !kc1.over && kc2.view === "map-view" && kc2.sheet === kc1.first, `${kc0.n} Segmente, ${kc0.pct.join("/")} % · ${kc1.day}`);
+  const dp = await page.evaluate(async () => { const seg = __kp.segs()[0], c0 = __kp.cfg().ftp; const easy = __kp.segDeep(seg); __kp.cfg().ftp = 120; seg._deep = null; seg._info = null; const hard = __kp.segDeep(seg); __kp.cfg().ftp = c0; seg._deep = null;
+    const fast = Object.assign({}, seg, { kom: 20, _deep: null, _info: null, _pk: null, id: 991 }), el = __kp.segDeep(fast);
+    return { easy: easy.lines.length, hard: hard.lines, best: hard.best, kom: seg.kom, tail: hard.tail, solo: el.solo, elite: el.lines[0] }; });
+  check("F61", "Ehrliche Einschätzung: bei zu wenig Leistung nennt die App die eigene bestmögliche Zeit und ab wie viel Rückenwind es reicht; eine allein unplausible KOM-Zeit wird so benannt", dp.easy === 0 && dp.best > dp.kom && /^Mit deiner Leistung heute etwa \d:\d\d – \d+ s über der Bestzeit\.$/.test(dp.hard[0]) && (dp.tail > 0 ? /^Machbar ab etwa \d+,\d m\/s Rückenwind/.test(dp.hard[1]) : /Auch mit starkem Rückenwind/.test(dp.hard[1])) && dp.solo === false && /allein kaum zu fahren/.test(dp.elite), dp.hard.join(" "));
+  await page.evaluate(() => { const rows = document.querySelectorAll("#komCan .kc"); rows[rows.length - 1].querySelector(".star").click(); });
+  await page.waitForFunction(() => { const x = document.querySelector("#komCan .sugg"); return x && x.style.display !== "none"; }, null, { timeout: 6000 }).catch(() => {});
+  const sg = await page.evaluate(() => { const x = document.querySelector("#komCan .sugg"), b = x.querySelector("button"), t = x.querySelector("p") ? x.querySelector("p").textContent : ""; let eased = null, lbl = null;
+    if (b) { lbl = b.textContent; b.click(); eased = __train.tp().filter((w) => w.ease === 0.8).length; }
+    document.querySelector("#komCan .star").click(); return { t, lbl, eased, toast: toast.textContent }; });
+  check("F62", "Versuchsvorschlag: für gemerkte Segmente nennt die App Tag und Uhrzeit mit passendem Wind und die Frische dann; die Einheiten davor lassen sich per Knopf leichter stellen", /^.+, (gegen \d+|\d+–\d+) Uhr: .+ \(\d+ %\)\. Frische dann [+−]\d+\.( Du bist dann noch müde – erwarte keinen Bestwert\.)?$/.test(sg.t) && (sg.lbl == null || (sg.eased >= 1 && /leichter/.test(sg.toast))), sg.t + (sg.lbl ? ` · „${sg.lbl}“ → ${sg.eased} Einheit(en)` : " · kein Training davor"));
   await page.click('#tabs button[data-v="ride"]'); await page.waitForTimeout(300);
   const bk = await page.evaluate(() => { localStorage.setItem("kp_cfg", JSON.stringify(__kp.cfg())); const b = __kp.backupData(), keys = Object.keys(b.data), cfg = JSON.parse(b.data.kp_cfg); cfg.ftp = 261; b.data.kp_cfg = JSON.stringify(cfg); b.data.kp_strava = '{"secret":"x"}';
     const bad = [__kp.restore("kein json"), __kp.restore('{"app":"anders","data":{}}')], ok = __kp.restore(JSON.stringify(b));

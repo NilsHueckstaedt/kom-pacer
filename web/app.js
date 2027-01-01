@@ -287,6 +287,41 @@
     if (t > 3600) w *= Math.pow(3600 / t, 0.07);
     return w > 0 ? { w, n: c.n, real: true } : { w: model, n: c.n, real: false };
   }
+  // Kraftreserve (W′): Dauerleistung CP und Vorrat oberhalb davon, aus den Bestwerten über 2 und 10 Minuten; sonst FTP und 20 kJ
+  function cpModel() {
+    const c = powerCurve(), ftp = +cfg.ftp || 250;
+    if (c.n >= 3 && c.best[8] && c.best[12]) { const p2 = c.best[8], p10 = c.best[12], cp = (p10 * 600 - p2 * 120) / 480, w = (p2 - cp) * 120;
+      if (cp > 0.7 * ftp && cp < 1.35 * ftp && w > 6000 && w < 45000) return { cp, w, real: true }; }
+    return { cp: ftp, w: 20000, real: false };
+  }
+  const RES = { wb: null, at: 0, m: null, mAt: 0 };
+  function reserveTick(now, p) {                       // über CP leert sich der Vorrat, darunter füllt er sich wieder (umso langsamer, je voller)
+    if (!RES.m || now - RES.mAt > 600000) { RES.m = cpModel(); RES.mAt = now; if (RES.wb == null || RES.wb > RES.m.w) RES.wb = RES.m.w; }
+    const dt = Math.max(0, Math.min(5, (now - RES.at) / 1000)); RES.at = now;
+    if (p == null || !dt) return;
+    const m = RES.m; RES.wb = p > m.cp ? Math.max(0, RES.wb - (p - m.cp) * dt) : Math.min(m.w, RES.wb + (m.cp - p) * (m.w - RES.wb) / m.w * dt);
+  }
+  const reserve = () => (RES.m && RES.wb != null ? { pct: Math.round(RES.wb / RES.m.w * 100), j: RES.wb, cp: Math.round(RES.m.cp), w: Math.round(RES.m.w), real: RES.m.real } : null);
+  // Ehrliche Einschätzung: Ist die KOM-Zeit allein ohne Wind überhaupt plausibel? Welche Zeit schaffst du selbst, ab wie viel Rückenwind reicht es?
+  const ELITE = (t) => 450 + 28000 / Math.max(5, t);     // grobe Obergrenze eines sehr starken Fahrers allein (Watt)
+  function segDeep(seg) {
+    const r = rider(), e = env(), key = [e.ws, e.wd, e.tc, r.mass, r.cda, cfg.margin, cfg.ftp].join("|"), now = Date.now();
+    if (seg._deep && seg._deep.key === key && now - seg._deep.t < 300000) return seg._deep;
+    const t = Math.max(5, seg.kom - +cfg.margin), v0 = seg.total / seg.kom, cap = powerCap(t).w, need = segInfo(seg, r, e).need, o = { key, t: now, lines: [], best: null, tail: null, solo: true };
+    const calm = KP.requiredPower(t, seg, 0, v0, r, Object.assign({}, e, { ws: 0 }));
+    if (calm > ELITE(t)) { o.solo = false; o.lines.push(`Ohne Wind wären ${Math.round(calm)} W nötig – allein kaum zu fahren. Diese Zeit entstand vermutlich mit starkem Rückenwind oder in der Gruppe.`); }
+    if (need > cap) {
+      let lo = seg.kom, hi = seg.kom * 2.5;                                            // eigene bestmögliche Zeit beim Wind von jetzt
+      if (KP.requiredPower(hi, seg, 0, seg.total / hi, r, e) <= powerCap(hi).w) { for (let i = 0; i < 9; i++) { const m = 0.5 * (lo + hi); if (KP.requiredPower(m, seg, 0, seg.total / m, r, e) <= powerCap(m).w) hi = m; else lo = m; } o.best = hi;
+        o.lines.push(`Mit deiner Leistung heute etwa ${fmt(hi)} – ${Math.max(1, Math.round(hi - seg.kom))} s über der Bestzeit.`); }
+      let sx = 0, sy = 0; for (const c of seg.secs) { sx += Math.sin(c.b * RAD) * c.L; sy += Math.cos(c.b * RAD) * c.L; }
+      const wd = (Math.atan2(sx, sy) / RAD + 540) % 360, at = (ws) => KP.requiredPower(t, seg, 0, v0, r, Object.assign({}, e, { ws, wd }));
+      if (at(14) <= cap) { let a = 0, b = 14; for (let i = 0; i < 7; i++) { const m = 0.5 * (a + b); if (at(m) <= cap) b = m; else a = m; } o.tail = b;
+        o.lines.push(`Machbar ab etwa ${b.toFixed(1).replace(".", ",")} m/s Rückenwind genau von hinten.`); }
+      else o.lines.push("Auch mit starkem Rückenwind reicht deine Leistung derzeit nicht.");
+    }
+    return (seg._deep = o);
+  }
   function addIdx(s) {
     if (!s || !s.id || !s.start_latlng || s.start_latlng.length < 2 || s.hazardous || (s.activity_type && s.activity_type !== "Ride")) return;
     const g = s.average_grade != null ? s.average_grade : s.avg_grade;
@@ -447,6 +482,7 @@
     blePower = bleBuf.reduce((a, x) => a + x[1], 0) / bleBuf.length; bleAt = nowFn(); if (rpm != null) { cad = rpm; cadAt = now; } }
   function tick() {
     const now = nowFn(), fresh = fix && now - fix.t <= 6000;
+    reserveTick(now, blePower != null && now - bleAt < 5000 ? blePower : null);
     if (fresh) {
       // Geschwindigkeit glätten
       vS = vPrev == null ? fix.v : 0.6 * vS + 0.4 * fix.v;
@@ -532,6 +568,8 @@
     if (!l.length) { box.append(E("p", "hint", segs.length ? "Von den geladenen Segmenten ist derzeit keines in Reichweite. Tippe auf der Karte auf ein Segment, um es trotzdem anzusehen." : "Noch keine Segmente geladen. Verbinde Strava im Menü oder fahre los – die KOMs in deiner Nähe erscheinen dann hier.")); return; }
     const tsb = window.__train && window.__train.tsb ? window.__train.tsb() : null;
     if (tsb != null) box.append(E("p", "formHint " + (tsb < -10 ? "warn" : tsb > 5 ? "ok" : ""), tsb < -10 ? `Du bist müde (Frische ${Math.round(tsb)}). KOM-Versuche gelingen eher an einem frischeren Tag.`.replace("-", "−") : tsb > 5 ? `Du bist frisch (Frische +${Math.round(tsb)}) – ein guter Tag für einen Versuch.` : `Deine Frische heute: ${Math.round(tsb)} – ausgeglichen.`.replace("-", "−")));
+    const sugg = E("div", "sugg"); sugg.style.display = "none"; box.append(sugg);
+    const favDays = [];
     let favN = 0;
     for (const x of l) {
       const row = E("div", "kc"), st = E("button", "star" + (x.fav ? " on" : ""), x.fav ? "★" : "☆"), main = E("div", "main"), right = E("div", "right"), ti = tryInfo(x.seg.id);
@@ -545,9 +583,23 @@
       box.append(row);
       if (x.fav && favN++ < 4 && navigator.onLine !== false) {                      // gemerkte Segmente: bester Tag nach Windvorhersage
         const dayEl = E("span", "day", "Bester Tag wird gesucht …"); main.append(dayEl);
-        bestDays(x.seg).then((d) => { const b = d.find((q) => q.best); dayEl.textContent = b ? `Bester Tag: ${b.label} · ${b.wind} · ${b.need} W (${b.pct} %)` : ""; }).catch(() => { dayEl.textContent = ""; });
+        favDays.push(bestDays(x.seg).then((d) => { const b = d.find((q) => q.best); dayEl.textContent = b ? `Bester Tag: ${b.label} · ${b.wind} · ${b.need} W (${b.pct} %)` : ""; return { seg: x.seg, days: d }; }).catch(() => { dayEl.textContent = ""; return null; }));
       }
     }
+    // Vorschlag: der Tag, an dem Wind und Frische für die gemerkten Segmente am besten zusammenpassen
+    if (favDays.length) Promise.all(favDays).then((res) => {
+      const by = {}, tr = window.__train, fc = tr && tr.forecast && tr.tsb && tr.tsb() != null ? tr.forecast(7) : [], td = new Date().toLocaleDateString("sv");
+      for (const q of res) if (q) for (const d of q.days) if (d.pct <= 100) (by[d.date] = by[d.date] || []).push({ name: q.seg.name, pct: d.pct, hour: d.hour, label: d.label });
+      const tsbOf = (d) => (d === td ? tr.tsb() : (fc.find((p) => p.d === d) || {}).tsb);
+      const opts = Object.keys(by).map((d) => ({ d, l: by[d], tsb: fc.length ? tsbOf(d) : null }))
+        .sort((a, b) => (b.l.length - a.l.length) || ((b.tsb == null ? 0 : b.tsb) - (a.tsb == null ? 0 : a.tsb)) || a.d.localeCompare(b.d));
+      const o = opts[0]; if (!o) return;
+      const hrs = o.l.map((q) => q.hour), day = o.l[0].label.split(" · ")[0], fr = o.tsb == null ? "" : ` Frische dann ${o.tsb >= 0 ? "+" : "−"}${Math.abs(Math.round(o.tsb))}.` + (o.tsb < -15 ? " Du bist dann noch müde – erwarte keinen Bestwert." : "");
+      sugg.style.display = ""; sugg.append(E("b", "", "Vorschlag für deinen Versuch"), E("p", "", `${day}, ${Math.min(...hrs) === Math.max(...hrs) ? "gegen " + hrs[0] : Math.min(...hrs) + "–" + Math.max(...hrs)} Uhr: ${o.l.map((q) => `${q.name} (${q.pct} %)`).join(", ")}.${fr}`));
+      const ahead = Math.round((new Date(o.d + "T12:00") - new Date(td + "T12:00")) / 86400000);
+      if (ahead >= 1 && tr && tr.easeBefore && tr.easeBefore(o.d, true) > 0) { const b = E("button", "", ahead >= 2 ? "Zwei Tage davor locker fahren" : "Den Tag davor locker fahren"); b.type = "button";
+        b.onclick = () => { const n = tr.easeBefore(o.d); toast(n === 1 ? "Eine Einheit davor ist jetzt 20 % leichter." : `${n} Einheiten davor sind jetzt 20 % leichter.`); b.remove(); }; sugg.append(b); }
+    }).catch(() => {});
     box.append(E("p", "hint", "Prozent: nötige Leistung im Verhältnis zu deiner Höchstleistung über die KOM-Dauer, mit dem Wind von jetzt. ☆ merkt ein Segment vor und zeigt dazu den besten Tag."));
   }
   // Bester Zeitpunkt für ein Segment: Windvorhersage der nächsten Tage, je Tag die Stunde mit dem meisten Rückenwind (7–20 Uhr)
@@ -654,6 +706,20 @@
         const p = KP.requiredPower(seg.kom - +cfg.margin, seg, 0, v0, r, e);
         out.target = p * seg.secs[0].f;
         out.sub = "ab der Startlinie, bei deinem jetzigen Tempo";
+        // Fliegender Start: empfohlenes Tempo an der Linie, Zeitgewinn und ab wo beschleunigen
+        if (bd < 800) {
+          if (!S.fly || S.fly.id !== seg.id || now - S.fly.at > 3000) {
+            const vR = Math.min(16.7, seg.total / seg.kom * 1.05), vN = Math.max(vS, 2), pn = segInfo(seg, r, e).need;
+            const gain = vN < vR ? KP.simulate(pn, seg, 0, vN, r, e) - KP.simulate(pn, seg, 0, vR, r, e) : 0;
+            let dA = 0, v = vN; const pa = 0.9 * powerCap(12).w, k = 0.5 * KP.airDensity(e.tc, e.pr) * r.cda;
+            for (let i = 0; i < 80 && v < vR; i++) { v += ((pa * r.eta) / Math.max(v, 2) - r.mass * 9.81 * r.crr - k * v * v) / r.mass * 0.5; dA += v * 0.5; }
+            S.fly = { id: seg.id, at: now, vR, gain, dA, said: S.fly && S.fly.id === seg.id && S.fly.said };
+          }
+          const f = S.fly, kmh = Math.round(f.vR * 3.6);
+          if (vS >= f.vR * 0.97) out.sub = "Tempo passt – so über die Startlinie";
+          else if (f.gain >= 0.3) { out.sub = `Anlauf: mit ${kmh} km/h über die Linie spart ${f.gain.toFixed(1).replace(".", ",")} s` + (bd > f.dA + 30 ? ` · beschleunigen ab ${fmtDist(f.dA)} davor` : "");
+            if (!f.said && vS > 2 && bd <= f.dA + 2.5 * vS && bd > 15) { f.said = true; say(`Jetzt beschleunigen auf ${kmh}`); } }
+        }
         out.card = { badge: "Nächster KOM", when: [`in ${fmtDist(bd)}`, " · ", [vS > 2 ? `${fmt(bd / vS)} min` : "", bd > 30 ? dirTo(seg) : ""].filter(Boolean).join(" · ")], info: segInfo(seg, r, e), seg };
       }
       out.name = seg.name;
@@ -671,6 +737,10 @@
       const P = KP.requiredPower(goal - el, seg, S.prog, Math.max(vS, 1), r, e);
       out.target = Math.min(1999, P * sec.f);
       out.sub = `${(sec.g * 100).toFixed(1)} % Steigung · ${(vS * 3.6).toFixed(1)} km/h`;
+      const rs = blePower != null && now - bleAt < 5000 ? reserve() : null;
+      if (rs) { const left = rs.j - Math.max(0, out.target - rs.cp) * Math.max(0, goal - el), tight = left < 0;
+        out.sub += ` · Reserve ${rs.pct} %` + (tight ? " – wird knapp" : "");
+        if (tight && rs.pct < 35 && S.resSaid !== S.t0 && goal - el > 8) { S.resSaid = S.t0; say("Reserve wird knapp. Gleichmäßig bleiben"); } }
       out.delta = el - planTimeAt(S.prog);
       out.rest = seg.total - S.prog;
       if (S.spT0 !== S.t0) { S.spT0 = S.t0; S.sp = []; S.pwS = 0; S.pwN = 0; }          // Zwischenzeiten nach jedem Drittel, Ø-Leistung vom Powermeter
@@ -762,6 +832,7 @@
       $("komMeta").textContent = `Ø ${i.kmh.toFixed(1).replace(".", ",")} km/h nötig` +
         (Math.abs(i.hw) >= 0.3 ? (i.hw > 0 ? ` · Gegenwind ${i.hw.toFixed(1).replace(".", ",")} m/s` : ` · Rückenwind ${(-i.hw).toFixed(1).replace(".", ",")} m/s`) : " · kaum Wind");
       const b = segBrief(c.seg), vt = `${b.verdict} (${b.pct} % deiner Leistung)`, ve = $("komVerdict");
+      put("komDeep", S.state === 1 ? "" : segDeep(c.seg).lines.join(" "));
       if (ve.textContent !== vt) { ve.textContent = vt; ve.className = b.cls; }
     }
     const box = $("komNext");
@@ -1043,6 +1114,10 @@
     put("dHr", String(h == null ? "–" : h));
     const zp = zone(p, +cfg.ftp, PZ), zh = zone(h, +cfg.hrmax, HZ);
     put("dPowLbl", zp ? zp.name : "Leistung"); $("dPowLbl").dataset.z = zp ? zp.i : "";
+    const rs = blePower != null && now - bleAt < 5000 ? reserve() : null, rb = $("resBar");       // Kraftreserve als schmaler Balken unter der Leistung
+    rb.style.display = rs ? "" : "none";
+    if (rs) { rb.firstChild.style.width = rs.pct + "%"; rb.dataset.l = rs.pct < 25 ? "bad" : rs.pct < 50 ? "warn" : "ok"; rb.setAttribute("aria-label", `Kraftreserve ${rs.pct} Prozent`); put("resTxt", `Reserve ${rs.pct} %`); }
+    $("resTxt").style.display = rs ? "" : "none";
     put("dHrLbl", zh ? `${zh.name} · ${Math.round(h / +cfg.hrmax * 100)} %` : "Puls"); $("dHrLbl").dataset.z = zh ? zh.i : "";
     put("dCad", String(c == null ? "–" : Math.round(c)));
     put("dDist", String((rec.dist / 1000).toFixed(2)));
@@ -1237,6 +1312,6 @@
   }, { passive: true });
   // Kurze Betonung, wenn sich etwas Wichtiges ändert (Zielwert, Modus) – läuft als CSS-Animation, kostet keinen Dauerstrom
   function pulse(el) { if (!el) return; el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop"); }
-  window.__kp = { checkUpdate, curve2, tryInfo, addTry, komCan, renderKomCan, tries: () => tries, fav: () => fav, rideSummary, said, backupData, restore, bestDays, komRound, stravaGet, pulse, bleWhy, indoor: () => indoor, setIndoor, feedPower, onPower, powerCap, powerCurve, bestPowers, segBrief, awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
+  window.__kp = { segDeep, reserve, cpModel, checkUpdate, curve2, tryInfo, addTry, komCan, renderKomCan, tries: () => tries, fav: () => fav, rideSummary, said, backupData, restore, bestDays, komRound, stravaGet, pulse, bleWhy, indoor: () => indoor, setIndoor, feedPower, onPower, powerCap, powerCurve, bestPowers, segBrief, awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
     power: () => live(blePower, bleAt, nowFn()), store, show };
 })();

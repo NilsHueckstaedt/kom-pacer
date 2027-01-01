@@ -349,6 +349,12 @@
   function weekLoads(n) {
     return stats("w", n).map((o) => { let l = 0; for (const a of acts.list) if (a[1] >= o.from && a[1] <= o.to) l += load(a); return Object.assign(o, { load: l }); });
   }
+  // Vor einem KOM-Versuch: offene Einheiten an den zwei Tagen davor 20 % leichter (nur zählen, wenn dry)
+  function easeBefore(d, dry) {
+    const l = tp.filter((w) => !w.done && !w.ease && (w.date === plus(d, -1) || w.date === plus(d, -2)) && w.date >= today() && !w.steps.some((x) => x.test));
+    if (!dry && l.length) { for (const w of l) w.ease = 0.8; save(); if ($("train").classList.contains("on")) renderList(); }
+    return l.length;
+  }
   const tsbNow = () => { if (acts.list.length < 3) return null; const f = form(), c = f[f.length - 1]; return c.ctl - c.atl; };
   function renderAna() {
     const box = $("anaBox"); if (!box) return; box.textContent = "";
@@ -693,5 +699,5 @@
   if (run) run.paused = true;       // nach Neuladen: pausiert fortsetzen
   renderList(); render();
   kp.awake.push(() => !!run && !run.paused);
-  window.__train = { eff, p2: () => p2, sync, match, form, advice: () => advice(today()), acts: () => acts, stats, tsb: tsbNow, forecast, weekLoads, renderAna, erg: () => T, ergMatch, ergK: () => M.k, parseText, parseZwo, add, start, tp: () => tp, plan: () => plan, run: () => run, watts };
+  window.__train = { eff, p2: () => p2, sync, match, form, advice: () => advice(today()), acts: () => acts, stats, easeBefore, tsb: tsbNow, forecast, weekLoads, renderAna, erg: () => T, ergMatch, ergK: () => M.k, parseText, parseZwo, add, start, tp: () => tp, plan: () => plan, run: () => run, watts };
 })();

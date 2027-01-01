@@ -68,6 +68,10 @@ Jede Anforderung hat eine Nummer; die Tests in `web/tests/e2e.js` nennen die Num
 | F56 | Eigene Versuche je Segment: Zeit, drei Zwischenzeiten und Ø-Leistung werden gespeichert; nach dem Segment und im Segment-Fenster steht der Vergleich mit dem besten Versuch samt dem Drittel, in dem die Zeit liegt | „KOM Jagd gefällt mir“ |
 | F57 | „Machbare KOMs“ im KOM-Reiter: geladene Segmente nach nötiger Leistung im Verhältnis zur eigenen Höchstleistung (höchstens 112 %), leichteste zuerst; Stern merkt ein Segment vor und zeigt dazu den besten Tag nach Windvorhersage; Hinweis zur Frische von heute | „Bei KOM-Merkliste vor allem die, die machbar sind mit meinen Werten“ |
 | F58 | „Auswertung“ im Reiter Training: Leistungskurve der letzten vier Wochen gegen die Zeit davor, Belastung je Woche, Frische-Vorschau für 14 Tage nach Plan, dazu Erkenntnisse in Worten | „ein paar coole Diagramme zur Form und noch bessere Auswertung und Analysen“ |
+| F59 | Fliegender Start: vor dem Segment nennt die App das empfohlene Tempo an der Startlinie, den Zeitgewinn gegenüber dem jetzigen Tempo und ab wo zu beschleunigen ist; Ansage „Jetzt beschleunigen auf …“ | „Ja setze mal alles um“ (Anfahrt und fliegender Start) |
+| F60 | Kraftreserve (W′): Dauerleistung und Vorrat aus den eigenen Bestwerten über 2 und 10 Minuten (sonst FTP und 20 kJ); Balken unter der Leistung im Daten-Reiter, im Segment neben dem Ziel mit Warnung und Ansage, wenn sie nicht bis ins Ziel reicht | „Ja setze mal alles um“ (Pacing nach der eigenen Leistungskurve) |
+| F61 | Ehrliche Einschätzung je Segment: eigene bestmögliche Zeit, wenn die Leistung nicht reicht; ab wie viel Rückenwind es reicht; Hinweis, wenn die KOM-Zeit allein ohne Wind nicht plausibel ist | „Ja setze mal alles um“ (ehrliche Machbarkeit) |
+| F62 | Versuchsvorschlag für gemerkte Segmente: Tag und Uhrzeit mit passendem Wind, Frische an dem Tag, Knopf stellt die Einheiten der zwei Tage davor 20 % leichter | „Ja setze mal alles um“ (Versuchsplanung mit der Form) |
 
 ### Nicht funktional
 
@@ -181,6 +185,10 @@ nachgebildeten Bluetooth-Sensoren und nachgebildeten Diensten. Mit `--online` zu
 | F56 | ja, in der Fahrsimulation | Zwischenzeiten bei echtem GPS |
 | F57 | ja, mit nachgebildeten Segmenten und Wetter | Auswahl und Reihenfolge mit echten Strava-Segmenten |
 | F58 | ja, mit nachgebildeten Bestleistungen und Fahrten | die Zahlen mit echten Strava-Daten |
+| F59 | ja, in der Fahrsimulation (Hinweis „Tempo passt“ und die Ansage zum Beschleunigen) | die Höhe des Zeitgewinns und die Wirkung auf der Straße |
+| F60 | ja, in der Fahrsimulation mit Powermeter | ob das Modell zur eigenen Ermüdung passt |
+| F61 | ja, als Rechnung | die Grenze für „allein nicht plausibel“ ist eine grobe Annahme |
+| F62 | Vorschlag ja; der Knopf zum Leichterstellen nicht (im Test lag kein Training davor) | mit echter Wettervorhersage und echtem Plan |
 | N3, N5 | ja | – |
 | N7, N8 | ja | Offline-Start auf dem iPhone (Safari und Home-Bildschirm) |
 | N9 | nein (nur über die übrigen Tests abgesichert) | tatsächlicher Akkuverbrauch auf dem iPhone |

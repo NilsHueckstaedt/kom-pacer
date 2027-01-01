@@ -271,6 +271,13 @@
     for (let i = best.length - 2; i >= 0; i--) if (best[i] < best[i + 1]) best[i] = best[i + 1];     // kürzer geht immer mindestens so viel
     return { n, best };
   }
+  // Leistungskurve getrennt: letzte `days` Tage gegen die Zeit davor (für die Auswertung im Training)
+  function curve2(days) {
+    const cut = Date.now() - (days || 28) * 86400000, mk = () => ({ n: 0, best: PC_DUR.map(() => 0) }), o = { dur: PC_DUR, recent: mk(), before: mk() };
+    for (const id in pc.acts) { const a = pc.acts[id]; if (!a.b || !a.b.length) continue; const g = a.t >= cut ? o.recent : o.before; g.n++; a.b.forEach((v, i) => { if (v > g.best[i]) g.best[i] = v; }); }
+    for (const g of [o.recent, o.before]) for (let i = g.best.length - 2; i >= 0; i--) if (g.best[i] < g.best[i + 1]) g.best[i] = g.best[i + 1];
+    return o;
+  }
   // Höchstleistung über t Sekunden: aus den Strava-Bestleistungen, sonst grob aus der FTP (FTP + 20 kJ / t)
   function powerCap(t) {
     const ftp = +cfg.ftp || 250, model = t <= 3600 ? Math.min(5 * ftp, ftp + 20000 / t) : ftp * Math.pow(3600 / t, 0.07), c = powerCurve();
@@ -487,6 +494,62 @@
       src: pcap.real ? `Dein Maximum: Bestwert über ${fmt(t)} aus ${pcap.n} Fahrten mit Powermeter (letzte ${PC_DAYS} Tage).` : `Dein Maximum über ${fmt(t)} ist aus der FTP geschätzt – Bestleistungen aus Strava liegen noch nicht vor.`,
       lat: seg.lat[0], lon: seg.lon[0] };
   }
+  // Eigene Versuche je Segment: [Tag, Zeit, [Drittel 1–3] | null, Ø Watt | null] – zeigt, wo gegenüber dem besten Versuch Zeit liegt
+  let tries = store.get("kp_tries", {}); if (!tries || typeof tries !== "object") tries = {};
+  const s1 = (x) => Math.abs(x).toFixed(1).replace(".", ","), THIRD = ["ersten", "mittleren", "letzten"];
+  function tryCmp(cur, best) {
+    if (!best) return "Erster Versuch auf diesem Segment.";
+    const d = cur[1] - best[1]; let t = d < 0 ? `${s1(d)} s schneller als dein bisher bester Versuch (${fmt(best[1])}).` : `${s1(d)} s langsamer als dein bester Versuch (${fmt(best[1])}).`;
+    if (cur[2] && best[2]) { const df = cur[2].map((x, i) => x - best[2][i]), k = d < 0 ? df.indexOf(Math.min(...df)) : df.indexOf(Math.max(...df));
+      if (Math.abs(df[k]) >= 0.5 && (d < 0 ? df[k] < 0 : df[k] > 0)) t += d < 0 ? ` Gewonnen vor allem im ${THIRD[k]} Drittel (−${s1(df[k])} s).` : ` Die meiste Zeit liegt im ${THIRD[k]} Drittel (+${s1(df[k])} s).`; }
+    return t;
+  }
+  const bestOf = (a) => a.reduce((b, x) => (!b || x[1] < b[1] ? x : b), null);
+  function addTry(seg, t, sp, w) {
+    const a = tries[seg.id] = tries[seg.id] || [], prev = bestOf(a);
+    const cur = [new Date().toLocaleDateString("sv"), +t.toFixed(1), sp && sp.length === 2 ? [sp[0], sp[1] - sp[0], t - sp[1]].map((x) => +x.toFixed(1)) : null, w];
+    a.push(cur);
+    while (a.length > 12) a.splice(a[0] === bestOf(a) ? 1 : 0, 1);                 // der beste Versuch bleibt immer erhalten
+    store.set("kp_tries", tries);
+    return tryCmp(cur, prev);
+  }
+  function tryInfo(id) {
+    const a = tries[id]; if (!a || !a.length) return null;
+    const best = bestOf(a), last = a[a.length - 1], dm = (x) => +x.slice(8) + "." + +x.slice(5, 7) + ".", rest = a.slice(0, -1);
+    return { n: a.length, best: best[1], last: last[1], short: `Bester Versuch ${fmt(best[1])}`,
+      text: `${a.length === 1 ? "1 Versuch" : a.length + " Versuche"} · bester ${fmt(best[1])} am ${dm(best[0])}` + (best[3] ? ` mit ${best[3]} W` : "") + (rest.length ? ` · zuletzt ${fmt(last[1])}: ${tryCmp(last, bestOf(rest))}` : "") };
+  }
+  // Machbare KOMs: geladene Segmente nach nötiger Leistung im Verhältnis zur eigenen Höchstleistung; gemerkte stehen oben
+  let fav = store.get("kp_fav", []); if (!Array.isArray(fav)) fav = [];
+  function komCan() {
+    return segs.filter((x) => x.kom > 0).map((seg) => ({ seg, b: segBrief(seg), fav: fav.includes(seg.id), dist: fix ? KP.haversine(fix.lat, fix.lon, seg.lat[0], seg.lon[0]) : null }))
+      .filter((x) => x.fav || x.b.pct <= 112).sort((a, b) => (b.fav - a.fav) || (a.b.pct - b.b.pct)).slice(0, 12);
+  }
+  function renderKomCan() {
+    const box = $("komCan"); if (!box) return; box.textContent = "";
+    const E = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    const l = komCan();
+    if (!l.length) { box.append(E("p", "hint", segs.length ? "Von den geladenen Segmenten ist derzeit keines in Reichweite. Tippe auf der Karte auf ein Segment, um es trotzdem anzusehen." : "Noch keine Segmente geladen. Verbinde Strava im Menü oder fahre los – die KOMs in deiner Nähe erscheinen dann hier.")); return; }
+    const tsb = window.__train && window.__train.tsb ? window.__train.tsb() : null;
+    if (tsb != null) box.append(E("p", "formHint " + (tsb < -10 ? "warn" : tsb > 5 ? "ok" : ""), tsb < -10 ? `Du bist müde (Frische ${Math.round(tsb)}). KOM-Versuche gelingen eher an einem frischeren Tag.`.replace("-", "−") : tsb > 5 ? `Du bist frisch (Frische +${Math.round(tsb)}) – ein guter Tag für einen Versuch.` : `Deine Frische heute: ${Math.round(tsb)} – ausgeglichen.`.replace("-", "−")));
+    let favN = 0;
+    for (const x of l) {
+      const row = E("div", "kc"), st = E("button", "star" + (x.fav ? " on" : ""), x.fav ? "★" : "☆"), main = E("div", "main"), right = E("div", "right"), ti = tryInfo(x.seg.id);
+      st.type = "button"; st.setAttribute("aria-label", x.fav ? "Von der Merkliste nehmen" : "Merken"); st.setAttribute("aria-pressed", String(x.fav));
+      st.onclick = (ev) => { ev.stopPropagation(); fav = x.fav ? fav.filter((i) => i !== x.seg.id) : fav.concat(x.seg.id); store.set("kp_fav", fav); renderKomCan(); };
+      main.append(E("b", "", x.b.name), E("span", "", `${x.b.len} · ${x.b.grade} · KOM ${x.b.kom}` + (x.dist != null ? ` · ${fmtDist(x.dist)} entfernt` : "")));
+      if (ti) main.append(E("span", "try", ti.short + ` (${ti.n === 1 ? "1 Versuch" : ti.n + " Versuche"})`));
+      right.append(E("b", "", x.b.need + " W"), E("span", x.b.cls, x.b.pct + " %"));
+      row.append(st, main, right);
+      row.onclick = () => { show("map-view"); if (window.__nav && window.__nav.showSeg) window.__nav.showSeg(x.seg); };
+      box.append(row);
+      if (x.fav && favN++ < 4 && navigator.onLine !== false) {                      // gemerkte Segmente: bester Tag nach Windvorhersage
+        const dayEl = E("span", "day", "Bester Tag wird gesucht …"); main.append(dayEl);
+        bestDays(x.seg).then((d) => { const b = d.find((q) => q.best); dayEl.textContent = b ? `Bester Tag: ${b.label} · ${b.wind} · ${b.need} W (${b.pct} %)` : ""; }).catch(() => { dayEl.textContent = ""; });
+      }
+    }
+    box.append(E("p", "hint", "Prozent: nötige Leistung im Verhältnis zu deiner Höchstleistung über die KOM-Dauer, mit dem Wind von jetzt. ☆ merkt ein Segment vor und zeigt dazu den besten Tag."));
+  }
   // Bester Zeitpunkt für ein Segment: Windvorhersage der nächsten Tage, je Tag die Stunde mit dem meisten Rückenwind (7–20 Uhr)
   const fcCache = {};
   async function bestDays(seg) {
@@ -610,6 +673,9 @@
       out.sub = `${(sec.g * 100).toFixed(1)} % Steigung · ${(vS * 3.6).toFixed(1)} km/h`;
       out.delta = el - planTimeAt(S.prog);
       out.rest = seg.total - S.prog;
+      if (S.spT0 !== S.t0) { S.spT0 = S.t0; S.sp = []; S.pwS = 0; S.pwN = 0; }          // Zwischenzeiten nach jedem Drittel, Ø-Leistung vom Powermeter
+      while (S.sp.length < 2 && S.prog >= seg.total * (S.sp.length + 1) / 3) S.sp.push(el);
+      if (blePower != null && now - bleAt < 5000) { S.pwS += blePower; S.pwN++; }
       // Ansagen im Segment: Start, alle 15 s der Stand zum Plan, 200 m vor dem Ziel – damit der Blick auf der Straße bleibt
       if (S.sayT0 !== S.t0) { S.sayT0 = S.t0; S.sayAt = el; S.say200 = false; say(`Segment gestartet. Ziel ${Math.round(out.target / 10) * 10} Watt`); }
       else if (!S.say200 && out.rest <= 200 && seg.total > 400) { S.say200 = true; S.sayAt = el; say("Noch 200 Meter"); }
@@ -628,7 +694,9 @@
       if (fin) { S.state = 2; S.endAt = now; S.result = tEnd;
         const df = tEnd - seg.kom, sec = Math.abs(df) < 10 ? Math.abs(df).toFixed(1).replace(".", ",") : String(Math.round(Math.abs(df)));
         say(df < 0 ? `Geschafft. ${sec} Sekunden unter der Bestzeit` : `Segment beendet. ${sec} Sekunden über der Bestzeit`);
-        if (rec.on || rec.samples.length) { (rec.efforts = rec.efforts || []).push({ id: seg.id, name: seg.name, t: +tEnd.toFixed(1), kom: seg.kom }); if (rec.efforts.length > 30) rec.efforts.shift(); } }
+        const cmp = addTry(seg, tEnd, S.sp, S.pwN ? Math.round(S.pwS / S.pwN) : null); toast(cmp);
+        if (curView === "ride") renderKomCan();
+        if (rec.on || rec.samples.length) { (rec.efforts = rec.efforts || []).push({ id: seg.id, name: seg.name, t: +tEnd.toFixed(1), kom: seg.kom, cmp }); if (rec.efforts.length > 30) rec.efforts.shift(); } }
       else if (el > 2 * seg.kom + 60) { S.state = 0; S.prevAlong = null; }
     }
 
@@ -894,7 +962,8 @@
     box.append(g);
     if (m.efforts.length) { const h = document.createElement("h3"); h.className = "sub"; h.textContent = "Segmente dieser Fahrt"; box.append(h);
       for (const e of m.efforts) { const r = document.createElement("div"), a = document.createElement("span"), b = document.createElement("b"), df = e.t - e.kom; r.className = "eff";
-        a.textContent = e.name; b.textContent = `${fmt(e.t)} · ${df < 0 ? "−" : "+"}${Math.abs(df).toFixed(1).replace(".", ",")} s`; b.className = df < 0 ? "ok" : ""; r.append(a, b); box.append(r); } }
+        a.textContent = e.name; b.textContent = `${fmt(e.t)} · ${df < 0 ? "−" : "+"}${Math.abs(df).toFixed(1).replace(".", ",")} s`; b.className = df < 0 ? "ok" : ""; r.append(a, b); box.append(r);
+        if (e.cmp) { const c = document.createElement("p"); c.className = "effCmp"; c.textContent = e.cmp; box.append(c); } } }
   }
   const hms = (s) => Math.floor(s / 3600) + ":" + String(Math.floor(s / 60) % 60).padStart(2, "0") + ":" + String(Math.floor(s) % 60).padStart(2, "0");
   function tcx() {
@@ -1039,6 +1108,7 @@
     curView = id;
     for (const v of document.querySelectorAll(".view")) v.classList.toggle("on", v.id === id);
     for (const b of document.querySelectorAll("#tabs button")) b.classList.toggle("on", b.dataset.v === id);
+    if (id === "ride") renderKomCan();
     if (id === "setup") { fillForm(); renderList(); renderRecButtons(); renderAuto(); renderMenu(); renderGuide(); }
     document.dispatchEvent(new CustomEvent("kp:view", { detail: id }));
   }
@@ -1138,6 +1208,6 @@
   }, { passive: true });
   // Kurze Betonung, wenn sich etwas Wichtiges ändert (Zielwert, Modus) – läuft als CSS-Animation, kostet keinen Dauerstrom
   function pulse(el) { if (!el) return; el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop"); }
-  window.__kp = { rideSummary, said, backupData, restore, bestDays, komRound, stravaGet, pulse, bleWhy, indoor: () => indoor, setIndoor, feedPower, onPower, powerCap, powerCurve, bestPowers, segBrief, awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
+  window.__kp = { curve2, tryInfo, addTry, komCan, renderKomCan, tries: () => tries, fav: () => fav, rideSummary, said, backupData, restore, bestDays, komRound, stravaGet, pulse, bleWhy, indoor: () => indoor, setIndoor, feedPower, onPower, powerCap, powerCurve, bestPowers, segBrief, awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
     power: () => live(blePower, bleAt, nowFn()), store, show };
 })();

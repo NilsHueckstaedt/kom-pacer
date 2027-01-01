@@ -306,11 +306,95 @@
     for (const [v, u] of [[hm(cur.sec), "Stunden"], [num(cur.m / 1000), "Kilometer"], [num(cur.up), "Höhenmeter"]]) { const t = H("div", "tile"); t.append(H("b", "", v), H("span", "", u)); tiles.append(t); }
     box.append(tiles);
     for (const o of l) {
-      const r = H("div", "srow"), top = H("div", "top"), bar = H("div", "bar"), f = H("i");
+      const r = H("div", "srow"), top = H("div", "top"), bar = H("div", "sbar"), f = H("i");
       top.append(H("span", "lbl", o.label), H("span", "val", o.n ? `${hm(o.sec)} h · ${num(o.m / 1000)} km · ${num(o.up)} Hm` : "keine Fahrt"));
       f.style.width = (o.sec / max * 100).toFixed(1) + "%"; bar.append(f); r.append(top, bar); box.append(r);
     }
     box.append(H("p", "hint", "Balken: Fahrzeit. Quelle: deine Radfahrten in Strava, letzte sechs Monate."));
+  }
+  // ---------- Auswertung: Leistungskurve, Wochenbelastung, Frische-Vorschau ----------
+  // Liniendiagramm mit einer Achse: bis zu zwei Reihen, Endpunkte beschriftet, Fingerzeig zeigt die Werte einer Stelle
+  function lineChart(o) {
+    const W = 340, Hh = o.h || 160, L = 30, R = o.right || 78, T = 10, B = 22, n = o.n, lo = o.min || 0, hi = o.max;
+    const x = (i) => L + i * (W - L - R) / (n - 1), sc = o.log ? Math.log : (v) => v, y = (v) => T + (1 - (sc(v) - sc(lo)) / (sc(hi) - sc(lo))) * (Hh - T - B);
+    const wrap = H("div", "chart"), svg = SVG("svg", { viewBox: `0 0 ${W} ${Hh}`, role: "img", "aria-label": o.aria });
+    for (const g of o.grid) svg.append(SVG("line", { x1: L, x2: W - R, y1: y(g), y2: y(g), class: "grid" + (g === 0 && lo < 0 ? " zero" : "") }), SVG("text", { x: L - 5, y: y(g) + 3.5, class: "ax", "text-anchor": "end" }, String(g).replace("-", "−")));
+    for (const [i, t] of o.ticks) svg.append(SVG("text", { x: x(i), y: Hh - 6, class: "ax", "text-anchor": i === 0 ? "start" : "middle" }, t));
+    const ok = (v) => v != null && v > (o.hide == null ? -Infinity : o.hide);
+    for (const se of o.series.slice().reverse()) { let d = "", pen = false; se.v.forEach((v, i) => { if (!ok(v)) { pen = false; return; } d += (pen ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1); pen = true; }); svg.append(SVG("path", { d, class: "ln " + se.c })); }
+    const ends = o.series.map((se) => { let i = n - 1; while (i >= 0 && !ok(se.v[i])) i--; return i < 0 ? null : { se, i, y: y(se.v[i]) }; }).filter(Boolean);
+    if (ends.length === 2 && Math.abs(ends[0].y - ends[1].y) < 13) { const m = (ends[0].y + ends[1].y) / 2, up = ends[0].y <= ends[1].y; ends[0].ly = m + (up ? -6.5 : 6.5); ends[1].ly = m + (up ? 6.5 : -6.5); }
+    for (const e of ends) svg.append(SVG("circle", { cx: x(e.i), cy: e.y, r: 4, class: "dot " + e.se.c }), SVG("text", { x: x(e.i) + 9, y: (e.ly == null ? e.y : e.ly) + 4, class: "end" }, e.se.end));
+    if (o.mark) svg.append(SVG("circle", { cx: x(o.mark.i), cy: y(o.mark.v), r: 5, class: "dot " + o.series[0].c }), SVG("text", { x: x(o.mark.i), y: y(o.mark.v) - 9, class: "end", "text-anchor": "middle" }, o.mark.t));
+    const hair = SVG("line", { y1: T, y2: Hh - B, class: "hair", visibility: "hidden" }); svg.append(hair);
+    const tip = H("div", "tip"), idle = () => { tip.textContent = ""; tip.append(H("span", "", o.idle)); }; idle();
+    const at = (e) => { const b = svg.getBoundingClientRect(), px = (e.clientX - b.left) / b.width * W, i = Math.max(0, Math.min(n - 1, Math.round((px - L) / (W - L - R) * (n - 1)))), t = o.tip(i);
+      hair.setAttribute("visibility", "visible"); hair.setAttribute("x1", x(i)); hair.setAttribute("x2", x(i)); tip.textContent = ""; tip.append(H("b", "", t[0]), H("span", "", t[1])); };
+    const off = () => { hair.setAttribute("visibility", "hidden"); idle(); };
+    svg.addEventListener("pointerdown", at); svg.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse" || e.buttons || e.pressure > 0) at(e); }); svg.addEventListener("pointerleave", off); svg.addEventListener("pointercancel", off);
+    if (o.series.length > 1) { const leg = H("div", "legend"); for (const se of o.series) { const it = H("span"); it.append(H("i", se.c), document.createTextNode(se.name)); leg.append(it); } wrap.append(leg); }
+    wrap.append(tip, svg); return wrap;
+  }
+  const durT = (d) => (d < 60 ? d + " s" : d < 3600 ? (d % 60 ? Math.floor(d / 60) + ":" + String(d % 60).padStart(2, "0") : d / 60) + " min" : "1 h");
+  const sgn = (v) => (v > 0 ? "+" : v < 0 ? "−" : "±") + Math.abs(Math.round(v));
+  // Erwartete Belastung einer geplanten Einheit (freie Abschnitte grob mit 60 % der FTP)
+  function estLoad(w) { const v = kp.indoor() && w.alt ? w.alt : w, f = ftpOut(); let l = 0; for (const st of v.steps) { const p = watts(st, st.dur / 2); l += st.dur / 3600 * Math.pow((p == null ? 0.6 * f : p) / f, 2) * 100; } return l; }
+  // Frische der nächsten Tage (jeweils morgens), wenn der Plan wie vorgesehen gefahren wird
+  function forecast(n) {
+    const f = form(), td = today(), by = {}, out = []; let { ctl, atl } = f[f.length - 1];
+    for (const w of tp) if (!w.done && w.date > td) by[w.date] = (by[w.date] || 0) + estLoad(w);
+    for (let i = 1; i <= n; i++) { const d = plus(td, i), l = by[d] || 0; out.push({ d, l, tsb: ctl - atl }); ctl += (l - ctl) / 42; atl += (l - atl) / 7; }
+    return out;
+  }
+  function weekLoads(n) {
+    return stats("w", n).map((o) => { let l = 0; for (const a of acts.list) if (a[1] >= o.from && a[1] <= o.to) l += load(a); return Object.assign(o, { load: l }); });
+  }
+  const tsbNow = () => { if (acts.list.length < 3) return null; const f = form(), c = f[f.length - 1]; return c.ctl - c.atl; };
+  function renderAna() {
+    const box = $("anaBox"); if (!box) return; box.textContent = "";
+    const c = kp.curve2(28), hasPc = c.recent.n + c.before.n > 0, hasActs = acts.list.length >= 3, r = Math.round, notes = [];
+    if (!hasPc && !hasActs) { box.append(H("p", "hint", "Sobald Strava verbunden ist und Fahrten mit Powermeter vorliegen, stehen hier deine Leistungskurve, die Wochenbelastung und eine Vorschau deiner Frische.")); return; }
+    const ins = H("ul", "notes"); box.append(ins);
+    // --- Leistungskurve ---
+    if (hasPc) {
+      box.append(H("h4", "", "Leistungskurve"));
+      const all = c.dur.map((d, i) => Math.max(c.recent.best[i], c.before.best[i])), two = c.recent.n > 0 && c.before.n > 0;
+      const key = [[0, "5 s"], [8, "2 min"], [14, "20 min"]], tiles = H("div", "tiles");
+      for (const [i, l] of key) { const t = H("div", "tile"), dlt = two ? c.recent.best[i] - c.before.best[i] : null; t.append(H("b", "", String(all[i])), H("span", "", "Watt · " + l), H("small", dlt == null ? "" : dlt > 0 ? "ok" : dlt < 0 ? "warn" : "", dlt == null ? "Bestwert" : sgn(dlt) + " W zu davor")); tiles.append(t); }
+      box.append(tiles);
+      // Watt-Achse logarithmisch: Sprint und Stundenleistung liegen weit auseinander, so bleiben beide Enden lesbar
+      const ST = [50, 100, 200, 400, 800, 1600, 3200], low = Math.min(...all.filter((v) => v > 0)), min = ST.filter((v) => v <= low).pop() || 50, max = ST.find((v) => v >= Math.max(...all)) || 3200;
+      const series = two ? [{ name: "Letzte 4 Wochen", c: "s1", v: c.recent.best, end: "4 Wo. " + c.recent.best[c.dur.length - 1] }, { name: "Davor", c: "s2", v: c.before.best, end: "davor " + c.before.best[c.dur.length - 1] }]
+        : [{ name: "Bestwerte", c: "s1", v: all, end: all[c.dur.length - 1] + " W" }];
+      box.append(lineChart({ n: c.dur.length, min, max, log: true, grid: ST.filter((v) => v >= min && v <= max), ticks: [[0, "5 s"], [4, "30 s"], [8, "2 min"], [12, "10 min"], [17, "1 h"]], series, hide: 0, right: 74,
+        aria: `Leistungskurve: beste Durchschnittsleistung je Dauer von 5 Sekunden bis 1 Stunde. 2 Minuten: ${all[8]} Watt.`, idle: "Tippe auf die Kurve, um eine Dauer zu sehen.",
+        tip: (i) => [durT(c.dur[i]), two ? `Letzte 4 Wochen ${c.recent.best[i] || "–"} W · davor ${c.before.best[i] || "–"} W` : `${all[i]} W`] }));
+      box.append(H("p", "hint", `Beste Durchschnittsleistung je Dauer aus ${c.recent.n + c.before.n} Fahrten mit Powermeter (120 Tage)` + (two ? `, davon ${c.recent.n} in den letzten vier Wochen.` : ".") + " Die Watt-Achse ist gestaucht (jede Linie das Doppelte der vorigen)."));
+      if (two) { const d = c.recent.best[8] - c.before.best[8]; notes.push(d > 0 ? `Deine 2-Minuten-Leistung liegt bei ${c.recent.best[8]} W – ${d} W mehr als in der Zeit davor. Der Plan wirkt.` : d < 0 ? `Deine 2-Minuten-Leistung der letzten vier Wochen (${c.recent.best[8]} W) liegt ${-d} W unter dem Wert davor – ein voller 2-Minuten-Versuch fehlt vermutlich noch.` : `Deine 2-Minuten-Leistung steht unverändert bei ${c.recent.best[8]} W.`); }
+      else notes.push(`Deine beste 2-Minuten-Leistung: ${all[8]} W.`);
+    }
+    if (hasActs) {
+      // --- Wochenbelastung ---
+      box.append(H("h4", "", "Belastung je Woche"));
+      const wl = weekLoads(8), mx = Math.max(1, ...wl.map((o) => o.load)), hm = (t) => Math.floor(t / 3600) + ":" + String(Math.floor(t % 3600 / 60)).padStart(2, "0");
+      for (const o of wl) { const row = H("div", "srow"), top = H("div", "top"), bar = H("div", "sbar"), f = H("i");
+        top.append(H("span", "lbl", o.label), H("span", "val", o.n ? `${r(o.load)} Punkte · ${hm(o.sec)} h` : "keine Fahrt")); f.style.width = (o.load / mx * 100).toFixed(1) + "%"; bar.append(f); row.append(top, bar); box.append(row); }
+      box.append(H("p", "hint", "Punkte: Stunden × (Leistung ÷ FTP)² × 100 – eine Stunde an der Schwelle sind 100 Punkte."));
+      const base = (wl[2].load + wl[3].load + wl[4].load) / 3;
+      if (wl[1].load > 0 && base > 0) { const pc = r((wl[1].load / base - 1) * 100); notes.push(`Letzte Woche: ${r(wl[1].load)} Punkte, ${pc >= 0 ? pc + " % mehr" : -pc + " % weniger"} als im Schnitt der drei Wochen davor.` + (pc > 30 ? " Das ist ein großer Sprung – plane Erholung ein." : "")); }
+      // --- Frische-Vorschau ---
+      box.append(H("h4", "", "Frische in den nächsten 14 Tagen"));
+      const fc = forecast(14), vals = fc.map((p) => p.tsb), best = fc.reduce((a, b) => (b.tsb > a.tsb ? b : a)), bi = fc.indexOf(best);
+      const lo = Math.min(-10, Math.floor(Math.min(...vals) / 10) * 10), hi = Math.max(10, Math.ceil(Math.max(...vals) / 10) * 10), dl = (d, o) => day(d).toLocaleDateString("de-DE", o);
+      box.append(lineChart({ n: 14, min: lo, max: hi, grid: [lo, 0, hi], ticks: [0, 4, 8, 12].map((i) => [i, dl(fc[i].d, { day: "numeric", month: "numeric" })]), series: [{ name: "Frische", c: "s1", v: vals, end: "Frische " + sgn(vals[13]) }], h: 150,
+        mark: bi < 12 ? { i: bi, v: best.tsb, t: sgn(best.tsb) } : null, aria: `Vorschau der Frische für 14 Tage. Höchstwert ${sgn(best.tsb)} am ${dl(best.d, { weekday: "long", day: "numeric", month: "long" })}.`, idle: "Tippe auf die Kurve, um einen Tag zu sehen.",
+        tip: (i) => [dl(fc[i].d, { weekday: "short", day: "numeric", month: "long" }), `Frische ${sgn(fc[i].tsb)} (${tsbWord(fc[i].tsb)})` + (fc[i].l ? ` · geplant: ${r(fc[i].l)} Punkte` : " · kein Training geplant")] }));
+      box.append(H("p", "hint", "Vorschau unter der Annahme, dass du den Plan wie vorgesehen fährst. Über 0 bist du erholt, ab etwa +5 frisch genug für einen KOM-Versuch."));
+      const fresh = fc.find((p) => p.tsb >= 5);
+      notes.push(fresh ? `Nächster frischer Tag für einen KOM-Versuch: ${dl(fresh.d, { weekday: "long", day: "numeric", month: "numeric" })} (Frische ${sgn(fresh.tsb)}).` : `In den nächsten 14 Tagen wirst du nach Plan nicht richtig frisch (Höchstwert ${sgn(best.tsb)} am ${dl(best.d, { weekday: "short", day: "numeric", month: "numeric" })}) – für einen wichtigen Versuch zwei leichte Tage davor einplanen.`);
+    }
+    for (const t of notes) ins.append(H("li", "", t));
+    if (!notes.length) ins.remove();
   }
   function renderForm() {
     const box = $("formBox"); box.textContent = "";
@@ -392,7 +476,7 @@
   let openWk = null;
   function renderList() {
     const td = today();
-    renderAdvice(td); renderStats(); renderForm();
+    renderAdvice(td); renderStats(); renderForm(); renderAna();
     // 1) Was steht an?
     const nextBox = $("planNext"); nextBox.innerHTML = "";
     const todo = tp.concat(plan).filter((w) => !w.done && w.date && w.date >= td).sort((x, y) => x.date.localeCompare(y.date))[0];
@@ -609,5 +693,5 @@
   if (run) run.paused = true;       // nach Neuladen: pausiert fortsetzen
   renderList(); render();
   kp.awake.push(() => !!run && !run.paused);
-  window.__train = { eff, p2: () => p2, sync, match, form, advice: () => advice(today()), acts: () => acts, stats, erg: () => T, ergMatch, ergK: () => M.k, parseText, parseZwo, add, start, tp: () => tp, plan: () => plan, run: () => run, watts };
+  window.__train = { eff, p2: () => p2, sync, match, form, advice: () => advice(today()), acts: () => acts, stats, tsb: tsbNow, forecast, weekLoads, renderAna, erg: () => T, ergMatch, ergK: () => M.k, parseText, parseZwo, add, start, tp: () => tp, plan: () => plan, run: () => run, watts };
 })();

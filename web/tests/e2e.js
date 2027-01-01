@@ -79,6 +79,11 @@ const txt = (page, id) => page.textContent("#" + id);
 const num = async (page, id) => parseFloat((await txt(page, id)).replace(",", "."));
 
 // ---------- Tests ----------
+// Lage der Blöcke im KOM-Reiter: nichts überlagert sich, die Liste liegt unter der Live-Anzeige
+const RIDE_LAYOUT = () => { const vis = ["segname", "targetBox", "komCard", "komNext", "wind", "status"].map((i) => document.getElementById(i)).filter((e) => e.offsetParent && e.getBoundingClientRect().height > 0).map((e) => e.getBoundingClientRect()).sort((a, b) => a.top - b.top);
+    const live = rideLive.getBoundingClientRect(), v = ride.getBoundingClientRect(), can = komCanWrap.getBoundingClientRect();
+    return { n: vis.length, clash: vis.some((r, i) => i && r.top < vis[i - 1].bottom - 1), inside: vis.every((r) => r.bottom <= live.bottom + 1), below: can.top >= live.bottom - 1 && can.top >= v.bottom - 20, scroll: ride.scrollHeight > ride.clientHeight }; };
+let layApproach = null;
 async function testBikeComputerAndKom(browser) {
   console.log("\nFahrradcomputer, Sensoren, Aufzeichnung, KOM-Anzeige");
   const raw = rawSeg("33088683"), seg = KP.buildSegment(raw);
@@ -108,7 +113,7 @@ async function testBikeComputerAndKom(browser) {
       sawDash = { spd: await num(page, "spd"), pow: await num(page, "dPow"), hr: await num(page, "dHr"), cad: await num(page, "dCad"), strip: await txt(page, "komStrip"),
         kom: await page.evaluate(() => ({ name: segname.textContent, badge: komBadge.textContent, when: komWhen.textContent, len: kLen.textContent, grade: kGrade.textContent, kom: kKom.textContent, need: +kNeed.textContent, meta: komMeta.textContent, next: komNext.textContent, soll: +target.textContent })) };
       await page.screenshot({ path: path.join(SHOTS, "daten.png") });
-      await page.click('#tabs button[data-v="ride"]'); await page.screenshot({ path: path.join(SHOTS, "kom-anfahrt.png") }); await page.click('#tabs button[data-v="dash"]');
+      await page.click('#tabs button[data-v="ride"]'); await page.screenshot({ path: path.join(SHOTS, "kom-anfahrt.png") }); layApproach = await page.evaluate(RIDE_LAYOUT); await page.click('#tabs button[data-v="dash"]');
     }
     if (i === 40) {
       sawKom = await page.evaluate(() => ({ view: document.querySelector(".view.on").id, state: __kp.S.state, soll: +target.textContent, ist: +ist.textContent, lbl: istLbl.textContent, rest: rest.textContent, needle: parseFloat(needle.style.left), badge: komBadge.textContent, when: komWhen.textContent,
@@ -121,6 +126,7 @@ async function testBikeComputerAndKom(browser) {
   check("F6", "Hinweis auf nächstes KOM-Segment mit Entfernung", /KOM-Start in \d+ m/.test(sawDash.strip), sawDash.strip);
   check("F28", "Leistung und Puls bleiben auf dem KOM-Bildschirm sichtbar", sawKom.live === "410/171", sawKom.live);
   const k = sawDash.kom;
+  check("N10", "KOM-Reiter bei der Anfahrt: Karte zum nächsten KOM, Start-Leistung und Folgesegmente überlagern sich nicht", !!layApproach && layApproach.n >= 4 && !layApproach.clash && layApproach.inside && layApproach.below, layApproach ? `${layApproach.n} sichtbare Blöcke` : "nicht gesehen");
   check("F31", "KOM-Reiter vor dem Segment: Name, Entfernung und Zeit bis zum Start", /^Radbrücke/.test(k.name) && k.badge === "Nächster KOM" && /^in \d+ m · 0:\d\d min · ↑ (N|NO|O|SO|S|SW|W|NW)$/.test(k.when) && k.soll > 200, `${k.badge} ${k.when}`);
   check("F31", "Daten zum nächsten KOM: Länge, Steigung, KOM-Zeit, nötige Leistung und Tempo", /^6\d0 m$/.test(k.len) && /^[+−]\d,\d %$/.test(k.grade) && k.kom === "0:57" && k.need > 300 && k.need < 650 && /Ø \d\d,\d km\/h nötig/.test(k.meta), `${k.len} · ${k.grade} · KOM ${k.kom} · ${k.need} W · ${k.meta}`);
   check("F31", "Der übernächste KOM steht darunter", /^Danach: Von der Kuh zum Reiher[\d, ]+km · KOM 1:12$/.test(k.next), k.next);
@@ -646,6 +652,8 @@ async function testPlus(browser) {
   // --- KOM-Reiter: Einschätzung; Datensicherung ---
   await page.click('#tabs button[data-v="ride"]'); await page.waitForTimeout(1500);
   const kv = await page.evaluate(() => ({ t: komVerdict.textContent, c: komVerdict.className }));
+  const lay = await page.evaluate(RIDE_LAYOUT);
+  check("N10", "KOM-Reiter: die Live-Anzeige füllt einen Bildschirm ohne Überlagerungen, die Liste der machbaren KOMs liegt darunter", lay.n >= 2 && !lay.clash && lay.inside && lay.below && lay.scroll, `${lay.n} sichtbare Blöcke`);
   check("F44", "KOM-Reiter nennt, ob das nächste Segment machbar ist", /^(Machbar|Knapp machbar|Sehr schwer|Derzeit außer Reichweite).* \(\d+ % deiner Leistung\)$/.test(kv.t) && /ok|warn|bad/.test(kv.c), kv.t);
   await page.evaluate(() => document.querySelector("#komCan").scrollIntoView({ block: "start" })); await page.waitForTimeout(300);
   const kc0 = await page.evaluate(() => { const rows = [...document.querySelectorAll("#komCan .kc")]; return { n: rows.length, pct: rows.map((r) => parseInt(r.querySelector(".right span").textContent)), w: rows[0] && rows[0].querySelector(".right b").textContent, last: rows.length && rows[rows.length - 1].querySelector(".main b").textContent, hint: (document.querySelector("#komCan .formHint") || {}).textContent }; });

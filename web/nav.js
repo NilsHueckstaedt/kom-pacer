@@ -39,16 +39,24 @@
     if (route) drawRoute();
   }
 
+  // Segmente nach Machbarkeit gefärbt: grün = machbar, orange = knapp oder sehr schwer, grau = derzeit außer Reichweite; gemerkte tragen einen Stern
+  const SEGCOL = { ok: "#1f9d55", warn: "#e08a00", bad: "#8e8e93" };
+  let segStyles = [];
   function drawSegments() {
     if (!map) return;
     if (segLayer) segLayer.remove();
-    segLayer = L.layerGroup().addTo(map);
+    segLayer = L.layerGroup().addTo(map); segStyles = [];
+    const fav = kp.fav();
     for (const s of kp.segs()) {
-      const pts = s.lat.map((la, i) => [la, s.lon[i]]), open = (ev) => { L.DomEvent.stop(ev); showSeg(s); };
-      L.polyline(pts, { color: "#8b5cf6", weight: 6, opacity: 0.75, interactive: false }).addTo(segLayer);
-      L.polyline(pts, { color: "#8b5cf6", weight: 26, opacity: 0 }).on("click", open).addTo(segLayer);     // breite Tippfläche
-      L.circleMarker([s.lat[0], s.lon[0]], { radius: 7, color: "#fff", weight: 2, fillColor: "#8b5cf6", fillOpacity: 1 }).on("click", open).addTo(segLayer);
+      const pts = s.lat.map((la, i) => [la, s.lon[i]]), open = (ev) => { L.DomEvent.stop(ev); showSeg(s); }, cls = kp.segBrief(s).cls, col = SEGCOL[cls] || SEGCOL.bad, isFav = fav.includes(s.id);
+      segStyles.push({ id: s.id, cls, col, fav: isFav });
+      L.polyline(pts, { color: "#fff", weight: 9, opacity: 0.9, interactive: false }).addTo(segLayer);                       // heller Rand, damit die Linie auf jeder Karte lesbar bleibt
+      L.polyline(pts, { color: col, weight: 6, opacity: 0.95, interactive: false }).addTo(segLayer);
+      L.polyline(pts, { color: col, weight: 26, opacity: 0 }).on("click", open).addTo(segLayer);     // breite Tippfläche
+      if (isFav) L.marker([s.lat[0], s.lon[0]], { icon: L.divIcon({ className: "favPin", html: "★", iconSize: [26, 26], iconAnchor: [13, 13] }) }).on("click", open).addTo(segLayer);
+      else L.circleMarker([s.lat[0], s.lon[0]], { radius: 7, color: "#fff", weight: 2, fillColor: col, fillOpacity: 1 }).on("click", open).addTo(segLayer);
     }
+    if (segStyles.length && !kp.store.get("kp_leg", false)) { kp.store.set("kp_leg", true); kp.toast("Segmente auf der Karte: grün = machbar, orange = knapp, grau = derzeit außer Reichweite."); }
   }
 
   // Tipp auf ein Segment: Kurzübersicht – wie schnell, wie viel Leistung, machbar?
@@ -421,5 +429,5 @@
   kp.onSegs(() => { if (!map || segDraw) return; segDraw = setTimeout(() => { segDraw = null; drawSegments(); }, 300); });
   kp.awake.push(() => !!route);
   $("roundBtn").onclick = () => { if (!map) return; showRound(); };
-  window.__nav = { showSeg, showRound, navigateTo, loadGpx, route: () => route, state: () => ({ prog, off, offCount }) };
+  window.__nav = { drawSegments, segStyles: () => segStyles, showSeg, showRound, navigateTo, loadGpx, route: () => route, state: () => ({ prog, off, offCount }) };
 })();

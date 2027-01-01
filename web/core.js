@@ -41,7 +41,7 @@
     const x = lon.map((v) => (v - lon[0]) * RAD * EARTH * cosLat);
     const y = lat.map((v) => (v - lat[0]) * RAD * EARTH);
     const seg = {
-      id: raw.id, name: raw.name, kom: raw.kom, lat, lon, ele: sm, x, y, cosLat,
+      id: raw.id, name: raw.name, kom: raw.kom, pr: raw.pr || 0, prN: raw.prN || 0, lat, lon, ele: sm, x, y, cosLat,
       d: d.map((v) => v * scale), total: d[n - 1] * scale,
     };
     seg.secs = sectionize(seg);

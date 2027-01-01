@@ -656,6 +656,10 @@ async function testIndoor(browser) {
     return { tg, free: w.some((x) => x[0] === 0x11), rec: __kp.rec(), speed: __kp.speed && __kp.speed(), gps: __kp.rec().samples.every((x) => x[1] === null), tcx: __kp.tcx() }; });
   check("F37", "Im Training stellt der Trainer die Ziel-Watt ein (Rampe steigt), bei freien Abschnitten gibt er frei", e.tg.length >= 3 && e.tg[0] >= 116 && e.tg[0] < 135 && e.tg[1] > e.tg[0] && e.tg[e.tg.length - 1] === 233 && e.free, e.tg.join(" → ") + " W" + (e.free ? ", dazwischen frei" : ""));
   check("F37", "Aufzeichnung ohne GPS: Zeit, Leistung und errechnete Strecke; Datei ohne Positionen", e.rec.indoor && e.rec.samples.length >= 8 && e.gps && e.rec.dist > 50 && e.rec.samples[5][6] === 200 && !/<Position>/.test(e.tcx) && /<ns3:Watts>200</.test(e.tcx), `${e.rec.samples.length} Messpunkte, ${Math.round(e.rec.dist)} m`);
+  const m = await page.evaluate(() => { const T = __train.erg(), own = __train.ergMatch(200, 150, 1); T.own = false; let sent = 200, p = 180;
+    for (let i = 0; i < 90; i++) { sent = __train.ergMatch(200, p, 1); p = sent * 0.9; }          // Powermeter zeigt 10 % weniger als der Trainer
+    const still = __train.ergMatch(200, 0, 1), k = __train.ergK(), saved = +JSON.parse(localStorage.getItem("kp_ergk")); T.own = true; return { own, sent, p: Math.round(p), still, k, saved }; });
+  check("F53", "Abgleich: zeigt der Powermeter 10 % weniger als der Trainer, steigt die Vorgabe an den Trainer, bis am Powermeter die Ziel-Watt ankommen; ohne eigenen Powermeter und ohne Tritt bleibt sie stehen", m.own === 200 && Math.abs(m.p - 200) <= 3 && m.sent >= 218 && m.sent <= 226 && m.still === m.sent && Math.abs(m.saved - m.k) < 0.001, `Ziel 200 W → Trainer ${m.sent} W, Powermeter ${m.p} W`);
   await page.evaluate(() => { __trainer.watts = 0; }); await page.waitForTimeout(10000);
   const n1 = await page.evaluate(() => __kp.rec().samples.length); await page.waitForTimeout(2000);
   check("F37", "Ohne Tritt pausiert die Aufzeichnung von selbst", await page.evaluate((n1) => __kp.rec().samples.length === n1, n1));

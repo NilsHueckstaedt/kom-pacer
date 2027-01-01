@@ -522,6 +522,13 @@ async function testNative(browser) {
   check("F35", "„Radar-Warnung ausprobieren“ zeigt ein nahendes Fahrzeug", (await state()).dots === 1);
   await page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
   check("N5", "Keine Skriptfehler", page.errs.length === 0, page.errs.join("; "));
+  await page.evaluate(() => { __kp.setIndoor(true); const r = __train.parseText("Wach\n60s 50%"); __train.add(r.w); __train.start(r.w.id); });
+  await page.waitForFunction(() => __native.keep, null, { timeout: 9000 }).catch(() => {});
+  const k1 = await page.evaluate(() => { const c = __fake.calls.filter((x) => x[1] === "addWatcher").pop(); return { keep: __native.keep, df: c && c[2].distanceFilter, title: c && c[2].backgroundTitle }; });
+  await page.evaluate(() => __kp.setIndoor(false));
+  await page.waitForFunction(() => !__native.keep, null, { timeout: 9000 }).catch(() => {});
+  const k2 = await page.evaluate(() => ({ keep: __native.keep, rm: __fake.calls.some((x) => x[1] === "removeWatcher") }));
+  check("F54", "Auf der Rolle hält ein grober Standortdienst die App im Hintergrund wach, solange ein Training läuft – danach endet er", k1.keep === true && k1.df === 500 && /läuft weiter/.test(k1.title || "") && k2.keep === false && k2.rm, `alle ${k1.df} m`);
   await ctx.close();
 }
 

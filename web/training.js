@@ -447,7 +447,21 @@
     return true;
   }
   // ---------- Smart-Trainer (Bluetooth FTMS): Widerstand folgt der Ziel-Leistung ----------
-  const T = { cp: null, name: "", sent: null, at: 0, on: false };
+  const T = { cp: null, name: "", sent: null, at: 0, on: false, own: true };
+  // Abgleich mit dem Powermeter am Rad: Der Trainer regelt nach seiner eigenen Messung. Weicht die vom Powermeter ab,
+  // wird die Vorgabe an den Trainer nachgeführt, bis am Powermeter die Ziel-Watt ankommen. Gerechnet wird in Trainingssekunden.
+  const M = { k: Math.min(1.5, Math.max(0.7, +kp.store.get("kp_ergk", 1) || 1)), st: 0, a: 0, b: 0, n: 0, last: null };
+  function ergMatch(tg, p, dt) {
+    if (!T.on || T.own || tg == null) { M.a = M.b = M.n = 0; M.last = tg; return tg; }
+    if (M.last == null || Math.abs(tg - M.last) > 15) { M.st = 6; M.a = M.b = M.n = 0; }     // nach einem Sprung erst einschwingen lassen
+    M.last = tg;
+    if (M.st > 0) M.st -= dt;
+    else if (p != null && p > 0.5 * tg && p < 1.6 * tg) {                                       // nur wenn wirklich getreten wird
+      M.a += p * dt; M.b += tg * dt; M.n += dt;
+      if (M.n >= 5) { M.k = Math.min(1.5, Math.max(0.7, M.k * (1 + 0.5 * (M.b / M.a - 1)))); M.a = M.b = M.n = 0; kp.store.set("kp_ergk", Math.round(M.k * 1000) / 1000); }
+    }
+    return Math.round(tg * M.k);
+  }
   const ctl = (bytes) => { if (!T.cp) return Promise.resolve(); return T.cp.writeValue(Uint8Array.from(bytes)).catch(() => {}); };
   function ergSet(w) {          // w = Watt, null = frei fahren (leichte Steigung, Leistung über Gang und Tritt)
     if (!T.on) return;
@@ -470,10 +484,11 @@
         const g = await dev.gatt.connect(), fm = await g.getPrimaryService(0x1826);
         let src = "Leistung vom Trainer";
         // Ist schon ein Powermeter am Rad verbunden (z. B. beim KICKR ROLLR), zählt nur der – sonst würden sich zwei Quellen mischen.
-        if (kp.power() != null) src = "Leistung von deinem Powermeter";
+        T.own = kp.power() == null;
+        if (!T.own) src = "Leistung von deinem Powermeter";
         else try { const ch = await (await g.getPrimaryService(0x1818)).getCharacteristic(0x2a63); await ch.startNotifications(); ch.addEventListener("characteristicvaluechanged", kp.onPower); }
         catch (e) { const ch = await fm.getCharacteristic(0x2ad2); await ch.startNotifications(); ch.addEventListener("characteristicvaluechanged", bikeData); }
-        try { T.cp = await fm.getCharacteristic(0x2ad9); await T.cp.startNotifications(); await T.cp.writeValue(Uint8Array.from([0x00])); T.on = true; src += ", Widerstand wird im Training automatisch gestellt"; }
+        try { T.cp = await fm.getCharacteristic(0x2ad9); await T.cp.startNotifications(); await T.cp.writeValue(Uint8Array.from([0x00])); T.on = true; src += ", Widerstand wird im Training automatisch gestellt" + (T.own ? "" : " und an deinen Powermeter angeglichen"); }
         catch (e) { T.cp = null; T.on = false; src += ", Widerstand lässt sich nicht steuern"; }
         T.name = dev.name || "Trainer"; T.sent = null; T.at = 0;
         hint.textContent = `Verbunden: ${T.name} · ${src}.`;
@@ -497,7 +512,7 @@
     if (!run.paused) {
       run.t += dt;
       const s = w.steps[run.i], tg = watts(s, run.t), p = kp.power();
-      ergSet(tg);
+      ergSet(ergMatch(tg, p, dt));
       if (tg != null && p != null) { run.sum += p; run.tsum += tg; run.n++; }
       if (s.test && p != null) { run.ts = (run.ts || 0) + p * dt; run.tn = (run.tn || 0) + dt; }
       while (run && run.t >= w.steps[run.i].dur) { const over = run.t - w.steps[run.i].dur; if (!next()) return; run.t = over; }
@@ -559,5 +574,5 @@
   if (run) run.paused = true;       // nach Neuladen: pausiert fortsetzen
   renderList(); render();
   kp.awake.push(() => !!run && !run.paused);
-  window.__train = { eff, p2: () => p2, sync, match, form, advice: () => advice(today()), acts: () => acts, erg: () => T, parseText, parseZwo, add, start, tp: () => tp, plan: () => plan, run: () => run, watts };
+  window.__train = { eff, p2: () => p2, sync, match, form, advice: () => advice(today()), acts: () => acts, erg: () => T, ergMatch, ergK: () => M.k, parseText, parseZwo, add, start, tp: () => tp, plan: () => plan, run: () => run, watts };
 })();

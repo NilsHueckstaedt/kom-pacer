@@ -1187,12 +1187,41 @@
   // Offline-Start und sofortiges Laden; eine neue Fassung meldet sich und wird nie mitten in der Aufzeichnung geladen
   if ("serviceWorker" in navigator && /^https:|^http:\/\/(localhost|127\.)/.test(location.href)) {
     navigator.serviceWorker.register("sw.js").catch(() => {});
-    navigator.serviceWorker.addEventListener("message", (ev) => {
-      if (!ev.data || ev.data.type !== "update" || toast.updateShown) return;
-      toast.updateShown = true;
-      toast("Neue Version verfügbar – hier tippen zum Aktualisieren.", () => { flush(); location.reload(); });
-    });
+    navigator.serviceWorker.addEventListener("message", (ev) => { if (ev.data && ev.data.type === "update") updSoon(); });
   }
+  // Neue Fassung: lädt von selbst, solange nichts läuft; während Aufzeichnung, Segment oder Training nur ein Hinweis zum Antippen
+  const UP_FILES = ["index.html", "native.js", "core.js", "app.js", "nav.js", "strava.js", "training.js", "radar.js"];
+  function applyUpdate() {
+    const busy = rec.on || S.state === 1 || !!(window.__train && window.__train.run && window.__train.run());
+    let last = 0; try { last = +sessionStorage.getItem("kp_upd") || 0; } catch (e) {}
+    if (busy || Date.now() - last < 60000) {
+      if (!toast.updateShown) { toast.updateShown = true; toast("Neue Version verfügbar – hier tippen zum Aktualisieren.", () => { flush(); location.reload(); }); }
+      return;
+    }
+    try { sessionStorage.setItem("kp_upd", String(Date.now())); } catch (e) {}
+    flush(); location.reload();
+  }
+  let updT = null, updAt = 0;
+  function updSoon() { clearTimeout(updT); updT = setTimeout(applyUpdate, 2500); }       // kurz warten, bis alle Dateien der neuen Fassung da sind
+  // Ohne Service Worker (iPhone-App): Kennung der geladenen Dateien mit dem Stand im Netz vergleichen – beim Start und wenn die App nach vorn kommt
+  async function checkUpdate() {
+    if ((navigator.serviceWorker && navigator.serviceWorker.controller) || navigator.onLine === false || !/^https?:/.test(location.href)) return false;
+    updAt = Date.now();
+    try {
+      let changed = false;
+      for (const f of UP_FILES) {
+        const a = await fetch(f, { cache: "force-cache" }), b = await fetch(f, { method: "HEAD", cache: "no-store" });
+        const ea = a.headers.get("etag"), eb = b.headers.get("etag");
+        if (!b.ok || !ea || !eb) return false;
+        if (ea.replace(/^W\//, "") !== eb.replace(/^W\//, "")) changed = true;
+      }
+      if (!changed) return false;
+      await Promise.all(UP_FILES.map((f) => fetch(f, { cache: "reload" })));
+      applyUpdate(); return true;
+    } catch (e) { return false; }
+  }
+  setTimeout(checkUpdate, 4000);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Date.now() - updAt > 600000) checkUpdate(); });
   // Wischen wechselt den Reiter – nicht auf der Karte (dort verschiebt Wischen die Karte), nicht in Eingaben und nicht im laufenden Segment oder Training
   let sw = null;
   $("views").addEventListener("touchstart", (e) => {
@@ -1208,6 +1237,6 @@
   }, { passive: true });
   // Kurze Betonung, wenn sich etwas Wichtiges ändert (Zielwert, Modus) – läuft als CSS-Animation, kostet keinen Dauerstrom
   function pulse(el) { if (!el) return; el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop"); }
-  window.__kp = { curve2, tryInfo, addTry, komCan, renderKomCan, tries: () => tries, fav: () => fav, rideSummary, said, backupData, restore, bestDays, komRound, stravaGet, pulse, bleWhy, indoor: () => indoor, setIndoor, feedPower, onPower, powerCap, powerCurve, bestPowers, segBrief, awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
+  window.__kp = { checkUpdate, curve2, tryInfo, addTry, komCan, renderKomCan, tries: () => tries, fav: () => fav, rideSummary, said, backupData, restore, bestDays, komRound, stravaGet, pulse, bleWhy, indoor: () => indoor, setIndoor, feedPower, onPower, powerCap, powerCurve, bestPowers, segBrief, awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
     power: () => live(blePower, bleAt, nowFn()), store, show };
 })();

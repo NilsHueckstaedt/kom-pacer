@@ -435,6 +435,22 @@
   :root { --s1:#257de0; --s2:#f47230; }
   :root.dark { --s1:#338ced; --s2:#e76624; }
   @media (prefers-color-scheme: dark) { :root { --s1:#338ced; --s2:#e76624; } }
+  #statBox { padding:16px; margin-bottom:12px; }
+  #statBox > .hint { margin:10px 0 0; padding:0; }
+  #statBox .segc { display:flex; background:var(--fill); border-radius:10px; padding:2px; margin-bottom:14px; }
+  #statBox .segc button { flex:1; border:0; background:none; color:var(--fg); font:inherit; font-size:14px; padding:8px 0; border-radius:8px; min-height:36px; }
+  #statBox .segc button.on { background:var(--card); font-weight:600; box-shadow:0 1px 3px rgba(0,0,0,.15); }
+  #statBox .now { margin:0 0 6px; font-size:13px; color:var(--dim); }
+  #statBox .tiles { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:14px; }
+  #statBox .tile { display:flex; flex-direction:column; min-width:0; }
+  #statBox .tile b { font-size:30px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.1; }
+  #statBox .tile span { font-size:13px; color:var(--dim); }
+  #statBox .srow { padding:8px 0; border-top:.5px solid var(--line); }
+  #statBox .srow .top { display:flex; justify-content:space-between; gap:10px; font-size:14px; }
+  #statBox .srow .val { color:var(--dim); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  #statBox .bar { height:6px; border-radius:3px; background:var(--fill); margin-top:6px; overflow:hidden; }
+  #statBox .bar i { display:block; height:100%; border-radius:3px; background:var(--s1); transition:width .35s ease; }
+  @media (prefers-reduced-motion: reduce) { #statBox .bar i { transition:none; } }
   #formBox { padding:16px; }
   #formBox > .hint { margin:0; padding:0; }
   #formBox .tiles { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:14px; }
@@ -608,6 +624,9 @@
       <p class="hint" id="planInfo"></p>
     </div>
     <div id="planWeeks"></div>
+
+    <h3 class="grp">Deine Fahrten</h3>
+    <div id="statBox" class="card"></div>
 
     <h3 class="grp">Deine Form</h3>
     <div id="formBox" class="card"></div>

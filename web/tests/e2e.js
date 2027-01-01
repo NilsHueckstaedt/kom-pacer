@@ -540,7 +540,7 @@ async function testPlus(browser) {
     localStorage.setItem("kp_strava", JSON.stringify({ cid: "1", secret: "s", access: "TOK", refresh: "REF", exp: Math.floor(Date.now() / 1000) + 20000, name: "Test" })); }, arg: [raw, other] });
   await offline(page, [[13, 52], [13.001, 52]]);
   const dayStr = (n) => { const d = new Date(Date.now() + n * 86400000), p = (x) => String(x).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
-  const ride = (id, n, min, w, pm) => ({ id, name: "Fahrt " + id, sport_type: "Ride", start_date_local: dayStr(n) + "T10:00:00Z", start_date: dayStr(n) + "T09:00:00Z", moving_time: min * 60, average_watts: w, weighted_average_watts: pm ? w + 10 : undefined, device_watts: !!pm });
+  const ride = (id, n, min, w, pm) => ({ id, name: "Fahrt " + id, sport_type: "Ride", start_date_local: dayStr(n) + "T10:00:00Z", start_date: dayStr(n) + "T09:00:00Z", moving_time: min * 60, average_watts: w, weighted_average_watts: pm ? w + 10 : undefined, device_watts: !!pm, distance: min * 500, total_elevation_gain: min * 5 });
   let rides = [ride(1, -3, 70, 180, true), ride(2, -1, 15, 150, false), { id: 3, sport_type: "Run", start_date_local: dayStr(-2) + "T10:00:00Z", moving_time: 5400 }];
   for (let k = 0; k < 14; k++) rides.push(ride(100 + k, -8 - 4 * k, 90, 170, k % 2 === 0));
   let listCalls = 0;
@@ -598,6 +598,15 @@ async function testPlus(browser) {
   const eased = await page.evaluate((id) => { const w = __train.tp().find((x) => x.id === id); __train.start(id); const t = +wkTarget.textContent.split("–")[0]; document.querySelector("#wkStop").click(); return { ease: w.ease, t, first: w.steps[0].a, txt: [...document.querySelectorAll("#train .wk small")].some((x) => /10 % leichter/.test(x.textContent)), again: __train.advice() }; }, hard.id);
   check("F42", "Deutlich ermüdet (Frische unter −25) → Vorschlag, die nächste harte Einheit 10 % leichter zu fahren; Vorgaben sinken", hard.tsb < -25 && /deutlich ermüdet/.test(hard.adv || "") && hard.btn === "10 % leichter machen" && eased.ease === 0.9 && eased.txt && Math.abs(eased.t - Math.round(eased.first * 0.9 * 250)) <= 1 && !eased.again, `Frische ${hard.tsb} · ${hard.adv} · erstes Ziel ${eased.t} W`);
   await page.evaluate(() => { localStorage.setItem("kp_adv", ""); });
+  // --- Übersicht je Woche und Monat ---
+  await page.evaluate(() => document.querySelector("#statBox").scrollIntoView({ block: "center" })); await page.waitForTimeout(400);
+  const st = await page.evaluate(async () => { const b = document.querySelector("#statBox"), q = () => ({ tiles: [...b.querySelectorAll(".tile")].map((t) => t.querySelector("b").textContent + " " + t.querySelector("span").textContent), rows: b.querySelectorAll(".srow").length, first: b.querySelector(".srow .lbl").textContent, on: b.querySelector(".segc .on").textContent });
+    const w = q(), sw = __train.stats("w", 8), all = __train.acts().list, d56 = sw[7].from, inW = all.filter((a) => a[1] >= d56), km = sw.reduce((s, o) => s + o.m, 0), over = b.scrollWidth > b.clientWidth + 1;
+    b.querySelectorAll(".segc button")[1].click(); await new Promise((r) => setTimeout(r, 100)); const m = q(), sm = __train.stats("m", 5);
+    return { w, m, over, okSum: sw.reduce((s, o) => s + o.n, 0) === inW.length && Math.abs(km - inW.reduce((s, a) => s + a[6], 0)) < 1 && km > 0, up: sw.reduce((s, o) => s + o.up, 0), mN: sm.reduce((s, o) => s + o.n, 0), saved: localStorage.getItem("kp_statm") }; });
+  await page.screenshot({ path: path.join(SHOTS, "training-fahrten.png") });
+  check("F55", "Übersicht: Stunden, Kilometer und Höhenmeter der laufenden Woche, acht Wochen mit Balken, umschaltbar auf fünf Monate; Summen stimmen mit den Strava-Fahrten überein", st.w.tiles.length === 3 && /^\d+:\d\d Stunden$/.test(st.w.tiles[0]) && / Kilometer$/.test(st.w.tiles[1]) && / Höhenmeter$/.test(st.w.tiles[2]) && st.w.rows === 8 && st.w.first === "Diese Woche" && st.w.on === "Woche" && st.m.rows === 5 && st.m.on === "Monat" && st.saved === '"m"' && st.okSum && st.up > 0 && st.mN > 0 && !st.over, `${st.w.tiles.join(", ")} · Monat: ${st.m.first}`);
+  await page.evaluate(() => document.querySelectorAll("#statBox .segc button")[0].click());
   // --- Formkurve ---
   await page.evaluate(() => document.querySelector("#formBox").scrollIntoView({ block: "center" })); await page.waitForTimeout(500);
   const f0 = await page.evaluate(() => { const b = document.querySelector("#formBox"), svg = b.querySelector("svg"), r = svg.getBoundingClientRect();

@@ -60,5 +60,5 @@ In Xcode:
 
 - **Kostenlose Apple-ID:** Die App läuft 7 Tage, dann muss sie am Mac erneut mit ▶ aufgespielt werden
   (Daten bleiben erhalten). Dauerhaft – ein Jahr am Stück – läuft sie nur mit dem Apple-Entwicklerkonto (99 € im Jahr).
-- **Start braucht Netz:** Ohne Empfang zeigt die App „Keine Verbindung“. Läuft sie einmal, fährt sie auch durch Funklöcher weiter.
+- **Start ohne Netz:** Die App bringt die Fassung vom Bau mit. Ohne Empfang startet sie daraus; Einstellungen, Plan und Fahrt liegen im Gerätespeicher und sind in beiden Fassungen gleich. Karte, Strava und Wetter brauchen weiter Netz.
 - Ein neuer Bau ist nur nötig, wenn sich an diesem Ordner etwas ändert (neue native Funktion), nicht bei Änderungen an `web/`.

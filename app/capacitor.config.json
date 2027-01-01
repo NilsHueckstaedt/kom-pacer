@@ -4,8 +4,12 @@
   "webDir": "www",
   "server": {
     "url": "https://nilshueckstaedt.github.io/kom-pacer/web/",
-    "allowNavigation": ["nilshueckstaedt.github.io", "www.strava.com", "strava.com"],
-    "errorPath": "offline.html"
+    "allowNavigation": [
+      "nilshueckstaedt.github.io",
+      "www.strava.com",
+      "strava.com"
+    ],
+    "errorPath": "offline/index.html"
   },
   "ios": {
     "contentInset": "never",

@@ -5,7 +5,7 @@ name: iPhone-App bauen
 on:
   push:
     branches: [main]
-    paths: ["app/**", ".github/workflows/ios-app.yml"]
+    paths: ["app/**", "web/index.html", "web/*.js", "web/vendor/**", ".github/workflows/ios-app.yml"]
   workflow_dispatch:
 
 permissions:
@@ -30,6 +30,11 @@ jobs:
         working-directory: app
         run: |
           npm ci --no-audit --no-fund
+          # Die App-Fassung von jetzt mit einpacken: damit startet die App auch ohne Netz (Keller, Funkloch)
+          rm -rf www/offline && mkdir -p www/offline
+          cp ../web/index.html ../web/*.js ../web/icon.png ../web/manifest.webmanifest www/offline/
+          cp -R ../web/vendor www/offline/vendor
+          rm -f www/offline/test_core.js
           npx cap sync ios
       - name: Bauen (ohne Signatur)
         working-directory: app/ios/App

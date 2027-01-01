@@ -8,8 +8,48 @@
   const P = cap.Plugins, call = (plugin, method, opts) => cap.nativePromise(plugin, method, opts || {});
   const has = (name) => Object.prototype.hasOwnProperty.call(P, name) || !!P[name];
   const def = (obj, key, value) => { try { Object.defineProperty(obj, key, { value, configurable: true, writable: true }); } catch (e) { try { obj[key] = value; } catch (e2) {} } };
-  window.__native = { gps: false, ble: false, awake: false };
+  // Ohne Netz startet die App aus der mitgelieferten Fassung (anderer Ursprung als die Netz-Fassung)
+  const LIVE = "https://nilshueckstaedt.github.io/kom-pacer/web/", local = location.protocol === "capacitor:";
+  window.__native = { gps: false, ble: false, awake: false, store: false, offline: local };
   document.documentElement.classList.add("native");
+
+  // ---------- Daten: Einstellungen, Plan und Fahrt liegen zusätzlich im Gerätespeicher ----------
+  // Netz-Fassung und mitgelieferte Fassung haben getrennte Browserspeicher. Der Gerätespeicher hält beide gleich:
+  // beim Start gilt der neuere Stand, danach wird jede Änderung dorthin gespiegelt.
+  if (has("Preferences")) {
+    const SKIP = ["kp_err", "kp_sync_at"], mine = (k) => /^kp_/.test(k) && !SKIP.includes(k);
+    const snap = () => { const d = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (mine(k)) d[k] = localStorage.getItem(k); } return d; };
+    let last = null, ready = false;
+    const push = () => {
+      if (!ready || window.__kpNoFlush) return;
+      const j = JSON.stringify(snap()); if (j === last) return;
+      last = j; const at = Date.now();
+      try { localStorage.setItem("kp_sync_at", String(at)); } catch (e) {}
+      call("Preferences", "set", { key: "kp_all", value: '{"at":' + at + ',"data":' + j + "}" }).catch(() => { last = null; });
+    };
+    call("Preferences", "get", { key: "kp_all" }).then((r) => {
+      let o = null; try { o = r && r.value ? JSON.parse(r.value) : null; } catch (e) {}
+      const at = +localStorage.getItem("kp_sync_at") || 0;
+      if (o && o.data && o.at > at) {
+        for (const k of Object.keys(snap())) localStorage.removeItem(k);
+        for (const k of Object.keys(o.data)) if (mine(k) && typeof o.data[k] === "string") localStorage.setItem(k, o.data[k]);
+        localStorage.setItem("kp_sync_at", String(o.at));
+        if (!sessionStorage.getItem("kp_adopted")) { sessionStorage.setItem("kp_adopted", "1"); window.__kpNoFlush = true; location.reload(); return; }   // die App hat schon den alten Stand gelesen: einmal neu laden
+      }
+      if (o && o.at === (+localStorage.getItem("kp_sync_at") || 0)) last = JSON.stringify(snap());
+      ready = true; window.__native.store = true; push();
+    }).catch(() => { ready = true; });
+    setInterval(push, 30000);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") setTimeout(push, 0); });
+    window.addEventListener("pagehide", () => setTimeout(push, 0));
+    window.__native.push = push;
+  }
+  // Ohne Netz gestartet: einmal sagen, was fehlt; „App neu laden“ holt die aktuelle Fassung, sobald wieder Netz da ist
+  if (local) document.addEventListener("DOMContentLoaded", () => {
+    setTimeout(() => { if (window.__kp) window.__kp.toast("Ohne Netz gestartet – Aufzeichnung, Sensoren und Training laufen. Karte, Strava und Wetter fehlen, bis wieder Netz da ist."); }, 1200);
+    const b = document.getElementById("diagReload");
+    if (b) b.addEventListener("click", (e) => { e.stopImmediatePropagation(); if (window.__native.push) window.__native.push(); setTimeout(() => location.replace(LIVE), 300); }, true);
+  });
 
   // ---------- Standort: läuft im Hintergrund weiter ----------
   if (has("BackgroundGeolocation") && navigator.geolocation) {

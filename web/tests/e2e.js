@@ -469,14 +469,19 @@ async function testNative(browser) {
     const calls = [], listeners = {}; let gps = null;
     window.__fake = { calls, listeners, gps: (loc, err) => gps && gps(loc, err) };
     window.Capacitor = { isNativePlatform: () => true,
-      Plugins: { BackgroundGeolocation: {}, KeepAwake: {}, BluetoothLe: { addListener: async (k, f) => { listeners[k] = f; return { remove() { delete listeners[k]; } }; } } },
+      Plugins: { Preferences: {}, BackgroundGeolocation: {}, KeepAwake: {}, BluetoothLe: { addListener: async (k, f) => { listeners[k] = f; return { remove() { delete listeners[k]; } }; } } },
       nativeCallback: (pl, m, o, cb) => { calls.push([pl, m, o]); gps = cb; return "cb7"; },
-      nativePromise: async (pl, m, o) => { calls.push([pl, m, o]); return m === "requestDevice" ? { deviceId: "AA-11", name: "Assioma" } : {}; } };
+      nativePromise: async (pl, m, o) => { calls.push([pl, m, o]); if (pl === "Preferences" && m === "get") return { value: JSON.stringify({ at: 5, data: { kp_cfg: JSON.stringify({ ftp: 277 }), kp_fremd: '"x"' } }) }; return m === "requestDevice" ? { deviceId: "AA-11", name: "Assioma" } : {}; } };
   }, arg: null });
   await offline(page, [[13, 52], [13.001, 52]]);
   await page.goto(URL);
   await page.waitForFunction(() => window.__native && __fake.calls.some((c) => c[1] === "addWatcher"), null, { timeout: 8000 }).catch(() => {});
   const names = () => page.evaluate(() => __fake.calls.map((c) => c[0] + "." + c[1]));
+  await page.waitForFunction(() => window.__native && __native.store, null, { timeout: 8000 }).catch(() => {});
+  const ps = await page.evaluate(async () => { const ftp = +__kp.cfg().ftp, adopted = sessionStorage.getItem("kp_adopted"); localStorage.setItem("kp_inpct", "91"); __native.push(); await new Promise((r) => setTimeout(r, 50));
+    const set = __fake.calls.filter((c) => c[0] === "Preferences" && c[1] === "set").pop(), o = set ? JSON.parse(set[2].value) : null; __native.push(); await new Promise((r) => setTimeout(r, 50));
+    return { ftp, adopted, key: set && set[2].key, inpct: o && o.data.kp_inpct, cfg: o && o.data.kp_cfg, at: o && o.at === +localStorage.getItem("kp_sync_at"), sets: __fake.calls.filter((c) => c[0] === "Preferences" && c[1] === "set").length, off: __native.offline }; });
+  check("F52", "Gerätespeicher: ein neuerer Stand wird beim Start übernommen (FTP 277), Änderungen werden dorthin gespiegelt, Unverändertes nicht erneut geschrieben", ps.ftp === 277 && ps.adopted === "1" && ps.key === "kp_all" && ps.inpct === "91" && /277/.test(ps.cfg || "") && ps.at && ps.sets <= 2 && ps.off === false, `FTP ${ps.ftp} · ${ps.sets} Schreibvorgänge`);
   await page.evaluate(() => { __fake.gps({ latitude: 52.4, longitude: 13.05, accuracy: 5, altitude: 40, speed: 8, bearing: 90, time: Date.now() }); });
   await page.waitForTimeout(300);
   const fx = await page.evaluate(() => { const f = __kp.fix(); return f ? [f.lat, f.lon] : null; });

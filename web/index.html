@@ -52,6 +52,10 @@
   #map { position:absolute; inset:0; background:var(--line); z-index:0; }
   .leaflet-container { font-family:inherit; }
   #mapTop { position:absolute; top:10px; left:10px; right:10px; z-index:500; }
+  #mapKom { display:flex; align-items:center; gap:10px; width:100%; margin-top:8px; padding:10px 14px; border:0; font:inherit; text-align:left; color:var(--fg); min-height:44px; }
+  #mapKom b { font-size:16px; font-weight:700; white-space:nowrap; } #mapKom span { flex:1; min-width:0; font-size:14px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #mapKom i { font-style:normal; color:var(--dim); font-size:20px; } #mapKom.live b { color:var(--accent); }
+  .favPin { display:flex; align-items:center; justify-content:center; width:26px; height:26px; border-radius:50%; background:#fff; color:#0a84ff; font-size:17px; line-height:1; box-shadow:0 1px 4px rgba(0,0,0,.35); }
   #searchBox { display:flex; align-items:center; gap:8px; padding:4px 6px 4px 16px; border-radius:28px; }
   #searchBox svg { width:22px; height:22px; stroke:var(--dim); fill:none; stroke-width:2.2; stroke-linecap:round; flex:0 0 auto; }
   #q { flex:1; border:none; background:none; color:var(--fg); font-size:18px; padding:12px 0; outline:none; font-family:inherit; min-width:0; }
@@ -103,22 +107,22 @@
   #sens i { width:9px; height:9px; border-radius:50%; background:var(--line); margin-left:8px; }
   #sens i.on { background:var(--grn); }
   #spdBox { text-align:center; padding:6px 0 8px; }
-  #spd { font-size:min(30vw, 19vh); font-weight:700; line-height:.95; font-variant-numeric:tabular-nums; letter-spacing:-.03em; }
+  #spd { font-size:min(24vw, 11.5vh); font-weight:700; line-height:.95; font-variant-numeric:tabular-nums; letter-spacing:-.03em; }
   #dash .v small { font-size:.36em; font-weight:600; color:var(--dim); margin-left:3px; letter-spacing:0; }
-  #nowRow { flex:1.1 1 0; min-height:0; display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; }
+  #nowRow { flex:1.7 1 0; min-height:0; display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; }
   #nowRow > div { display:flex; flex-direction:column; justify-content:center; align-items:center; padding:2px; }
-  #nowRow .v { font-size:min(11vw, 6.6vh); font-weight:700; font-variant-numeric:tabular-nums; line-height:1.05; white-space:nowrap; }
+  #nowRow .v { font-size:min(10.5vw, 5.8vh); font-weight:700; font-variant-numeric:tabular-nums; line-height:1.05; white-space:nowrap; }
   #nowRow .lbl, #tripBox .lbl { font-size:11px; margin-top:2px; }
   #resBar { width:70%; height:4px; border-radius:2px; background:var(--fill); margin-top:5px; overflow:hidden; }
   #resBar i { display:block; height:100%; border-radius:2px; background:var(--grn); transition:width .6s linear; }
   #resBar[data-l="warn"] i { background:var(--yel); } #resBar[data-l="bad"] i { background:var(--red); }
   #nowRow #resTxt { font-size:10px; margin-top:2px; }
-  #tripBox { flex:2 1 0; min-height:0; display:flex; flex-direction:column; padding:8px 12px 10px; }
+  #tripBox { flex:3.6 1 0; min-height:0; display:flex; flex-direction:column; padding:8px 12px 10px; }
   #tripLbl { color:var(--accent); }
-  #tripMain { flex:1.4 1 0; min-height:0; display:grid; grid-template-columns:1fr 1fr; align-items:center; text-align:center; }
+  #tripMain { flex:1.1 1 0; min-height:0; display:grid; grid-template-columns:1fr 1fr; align-items:center; text-align:center; }
   #tripMain .v { font-size:min(10.5vw, 6.2vh); font-weight:700; font-variant-numeric:tabular-nums; line-height:1.05; white-space:nowrap; }
-  #tripSub { flex:1 1 0; min-height:0; display:grid; grid-template-columns:1fr 1fr 1fr; align-items:center; text-align:center; border-top:1px solid var(--line); padding-top:6px; }
-  #tripSub b { display:block; font-size:min(6.4vw, 3.8vh); font-weight:700; font-variant-numeric:tabular-nums; line-height:1.1; }
+  #tripSub { flex:1.7 1 0; min-height:0; display:grid; grid-template-columns:1fr 1fr 1fr; row-gap:4px; align-items:center; text-align:center; border-top:1px solid var(--line); padding-top:6px; }
+  #tripSub b { display:block; font-size:min(6vw, 3.1vh); font-weight:700; font-variant-numeric:tabular-nums; line-height:1.1; }
   #tripSub span { font-size:10px; font-weight:600; color:var(--dim); }
   #komChip { display:flex; align-items:center; gap:10px; width:100%; border:none; color:var(--fg); font-family:inherit; font-size:15px; font-weight:600; padding:11px 14px; text-align:left; }
   #komChip svg { flex:0 0 auto; width:22px; height:22px; fill:none; stroke:var(--accent); stroke-width:2; stroke-linejoin:round; }
@@ -565,6 +569,7 @@
       <div id="turnIcon"></div>
       <div><div id="turnDist"></div><div id="turnText"></div></div>
     </div>
+    <button id="mapKom" class="card" style="display:none"><b id="mapKomA"></b><span id="mapKomB"></span><i>›</i></button>
     <div id="results" class="card"></div>
   </div>
   <div id="mapBtns">
@@ -613,6 +618,9 @@
       <div><b id="dAvg">–</b><span>Ø km/h</span></div>
       <div><b id="dAvgP">–</b><span>Ø Watt</span></div>
       <div><b id="dElev">0</b><span>Höhenmeter</span></div>
+      <div><b id="dNp">–</b><span>NP Watt</span></div>
+      <div><b id="dKj">–</b><span>Arbeit kJ</span></div>
+      <div><b id="dAvgH">–</b><span>Ø Puls</span></div>
     </div>
   </div>
   <button id="komChip" class="card"><svg viewBox="0 0 24 24"><path d="M5 20V8l4 3 3-6 3 6 4-3v12z"/></svg><span id="komStrip"></span><i>›</i></button>

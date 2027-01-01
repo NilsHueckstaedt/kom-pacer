@@ -72,6 +72,9 @@ Jede Anforderung hat eine Nummer; die Tests in `web/tests/e2e.js` nennen die Num
 | F60 | Kraftreserve (W′): Dauerleistung und Vorrat aus den eigenen Bestwerten über 2 und 10 Minuten (sonst FTP und 20 kJ); Balken unter der Leistung im Daten-Reiter, im Segment neben dem Ziel mit Warnung und Ansage, wenn sie nicht bis ins Ziel reicht | „Ja setze mal alles um“ (Pacing nach der eigenen Leistungskurve) |
 | F61 | Ehrliche Einschätzung je Segment: eigene bestmögliche Zeit, wenn die Leistung nicht reicht; ab wie viel Rückenwind es reicht; Hinweis, wenn die KOM-Zeit allein ohne Wind nicht plausibel ist | „Ja setze mal alles um“ (ehrliche Machbarkeit) |
 | F62 | Versuchsvorschlag für gemerkte Segmente: Tag und Uhrzeit mit passendem Wind, Frische an dem Tag, Knopf stellt die Einheiten der zwei Tage davor 20 % leichter | „Ja setze mal alles um“ (Versuchsplanung mit der Form) |
+| F63 | Karte während der Fahrt: Segmente nach Machbarkeit gefärbt (grün, orange, grau), gemerkte mit Stern; Hinweis auf den nächsten KOM mit Entfernung und nötiger Leistung, sobald er näher als 1,5 km ist | „Auch was einen Unterschied von der Datendarstellung und der Karte während der Fahrt macht“ |
+| F64 | Daten-Reiter zeigt zusätzlich gewichtete Leistung (NP), Arbeit in kJ und Ø Puls | wie F63 |
+| F65 | Mehr Vergangenheit für die KOMs: die letzten 200 Fahrten liefern Segmente, geladen werden bis zu 120 Segmente im Umkreis von 15 km; je Segment steht die eigene Strava-Bestzeit mit Zahl der Versuche und Abstand zum KOM, eigene KOMs erscheinen nicht mehr unter den machbaren | „die App soll mehr vergangene Fahrten und Segmente bei den KOMs berücksichtigen“ |
 
 ### Nicht funktional
 
@@ -189,6 +192,9 @@ nachgebildeten Bluetooth-Sensoren und nachgebildeten Diensten. Mit `--online` zu
 | F60 | ja, in der Fahrsimulation mit Powermeter | ob das Modell zur eigenen Ermüdung passt |
 | F61 | ja, als Rechnung | die Grenze für „allein nicht plausibel“ ist eine grobe Annahme |
 | F62 | Vorschlag ja; der Knopf zum Leichterstellen nicht (im Test lag kein Training davor) | mit echter Wettervorhersage und echtem Plan |
+| F63 | ja, in der Fahrsimulation | Lesbarkeit der Farben auf der echten Karte in der Sonne |
+| F64 | ja, in der Fahrsimulation | – |
+| F65 | nur die Anzeige der Bestzeit mit nachgebildeten Werten | das Einlesen der Bestzeit und der 200 Fahrten aus dem echten Strava, Speicherbedarf bei 120 Segmenten |
 | N3, N5 | ja | – |
 | N7, N8 | ja | Offline-Start auf dem iPhone (Safari und Home-Bildschirm) |
 | N9 | nein (nur über die übrigen Tests abgesichert) | tatsächlicher Akkuverbrauch auf dem iPhone |

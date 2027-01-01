@@ -207,6 +207,7 @@
     if (!pts && d.map && d.map.polyline) pts = await withElevation(decodePoly(d.map.polyline), d);
     if (!pts || pts.length < 2) return null;
     const raw = { id: String(id), name: d.name, kom, dist: d.distance, pts, at: Date.now() };
+    const own = d.athlete_segment_stats; if (own && own.pr_elapsed_time > 0) { raw.pr = own.pr_elapsed_time; raw.prN = own.effort_count || 1; }       // eigene Bestzeit aus Strava
     if (auto) raw.auto = true;
     return raw;
   }
@@ -308,6 +309,7 @@
     const r = rider(), e = env(), key = [e.ws, e.wd, e.tc, r.mass, r.cda, cfg.margin, cfg.ftp].join("|"), now = Date.now();
     if (seg._deep && seg._deep.key === key && now - seg._deep.t < 300000) return seg._deep;
     const t = Math.max(5, seg.kom - +cfg.margin), v0 = seg.total / seg.kom, cap = powerCap(t).w, need = segInfo(seg, r, e).need, o = { key, t: now, lines: [], best: null, tail: null, solo: true };
+    if (seg.pr > 0) o.lines.push(seg.pr <= seg.kom ? `Du hältst hier schon die Bestzeit (${fmt(seg.pr)}).` : `Deine Strava-Bestzeit: ${fmt(seg.pr)} bei ${seg.prN === 1 ? "einem Versuch" : seg.prN + " Versuchen"} – ${Math.round(seg.pr - seg.kom)} s über dem KOM.`);
     const calm = KP.requiredPower(t, seg, 0, v0, r, Object.assign({}, e, { ws: 0 }));
     if (calm > ELITE(t)) { o.solo = false; o.lines.push(`Ohne Wind wären ${Math.round(calm)} W nötig – allein kaum zu fahren. Diese Zeit entstand vermutlich mit starkem Rückenwind oder in der Gruppe.`); }
     if (need > cap) {
@@ -327,7 +329,7 @@
     const g = s.average_grade != null ? s.average_grade : s.avg_grade;
     idx.seg[s.id] = [s.name, +s.start_latlng[0].toFixed(5), +s.start_latlng[1].toFixed(5), Math.round(s.distance || 0), g == null ? 0 : g];
   }
-  const RAD = Math.PI / 180, AUTO_MAX = 60, AUTO_PER_ROUND = 4;
+  const RAD = Math.PI / 180, AUTO_MAX = 120, AUTO_PER_ROUND = 5, NEAR_M = 15000;      // bis zu 120 Segmente im Umkreis von 15 km
   const stravaOn = () => !!(window.__strava && window.__strava.connected());
   const canAuto = () => stravaOn() || !!store.get("kp_token", "");
   function autoDue() {
@@ -375,7 +377,7 @@
       let pending = [], pwTodo = [];
       if (mayActs) {
         if (t0 - (idx.listAt || 0) > DAY / 4) await soft(async () => {
-          const l = await api("/athlete/activities?per_page=60", token);
+          const l = await api("/athlete/activities?per_page=200", token);       // die letzten 200 Fahrten liefern die Segmente
           idx.list = (Array.isArray(l) ? l : []).filter((a) => /Ride$/.test(a.sport_type || a.type || "") && !/Virtual/.test(a.sport_type || a.type || "") && !a.trainer)
             .map((a) => [a.id, a.start_latlng && a.start_latlng.length ? +a.start_latlng[0].toFixed(3) : null, a.start_latlng && a.start_latlng.length ? +a.start_latlng[1].toFixed(3) : null]);
           idx.pw = (Array.isArray(l) ? l : []).filter((a) => a.device_watts && /Ride$/.test(a.sport_type || a.type || "") && t0 - Date.parse(a.start_date) < PC_DAYS * DAY).map((a) => [a.id, Date.parse(a.start_date)]);
@@ -394,7 +396,7 @@
           store.set("kp_pc", pc);
         }
         pending = (idx.list || []).filter((a) => !idx.acts[a[0]] && (a[1] == null || KP.haversine(p.lat, p.lon, a[1], a[2]) < 60000));
-        for (const a of pending.slice(0, 2)) {
+        for (const a of pending.slice(0, 3)) {
           const err = await soft(async () => { ((await api(`/activities/${a[0]}?include_all_efforts=true`, token)).segment_efforts || []).forEach((x) => addIdx(x.segment)); });
           if (!err || err.code === 404) idx.acts[a[0]] = 1;
         }
@@ -402,7 +404,7 @@
       store.set("kp_idx", idx);
       // Kandidaten: bekannte Segmente, deren Start höchstens 6 km entfernt ist (oder im Feld voraus liegt)
       const dist = (c) => Math.min(KP.haversine(p.lat, p.lon, c[1], c[2]), KP.haversine(cla, clo, c[1], c[2]) + 1500);
-      const near = Object.entries(idx.seg).map(([id, c]) => ({ id, c, d: dist(c) })).filter((x) => x.d < 6000).sort((a, b) => a.d - b.d);
+      const near = Object.entries(idx.seg).map(([id, c]) => ({ id, c, d: dist(c) })).filter((x) => x.d < NEAR_M).sort((a, b) => a.d - b.d);
       const known = new Map(rawSegs.map((s) => [s.id, s]));
       // neue Segmente: die nächsten zuerst; sehr kurze und steile Abfahrten bleiben draußen
       const todo = near.filter((x) => !known.has(x.id) && !idx.skip[x.id] && x.c[3] >= 200 && !(x.c[4] < -3));
@@ -412,14 +414,15 @@
         try { raw = await fetchSeg(x.id, token, true); } catch (e) { if (e.code !== 403 && e.code !== 404) throw e; }
         if (raw) { putSeg(raw); n++; } else { idx.skip[x.id] = 1; store.set("kp_idx", idx); }
       }
-      A.more = todo.length > AUTO_PER_ROUND || pending.length > 2 || pwTodo.length > 1;
+      A.more = todo.length > AUTO_PER_ROUND || pending.length > 3 || pwTodo.length > 1;
       // KOM-Zeiten der Segmente in der Nähe höchstens einmal am Tag auffrischen
       const stale = near.filter((x) => known.has(x.id) && t0 - (known.get(x.id).at || 0) > DAY);
       for (const x of stale.slice(0, 2)) {
         const old = known.get(x.id);
         if (S.state === 1 && S.seg && S.seg.id === old.id) continue;
         const d = await api(`/segments/${x.id}`, token), kom = d.xoms && d.xoms.kom ? komSecs(d.xoms.kom) : 0;
-        if (kom > 0) putSeg(Object.assign({}, old, { kom, name: d.name, at: Date.now() }));
+        const own = d.athlete_segment_stats, pr = own && own.pr_elapsed_time > 0 ? { pr: own.pr_elapsed_time, prN: own.effort_count || 1 } : {};
+        if (kom > 0) putSeg(Object.assign({}, old, { kom, name: d.name, at: Date.now() }, pr));
       }
       const found = { size: near.length };
       A.hint = !mayActs ? "Strava im Menü trennen und neu verbinden – dann kennt die App die Segmente deiner Fahrten"
@@ -559,7 +562,7 @@
   let fav = store.get("kp_fav", []); if (!Array.isArray(fav)) fav = [];
   function komCan() {
     return segs.filter((x) => x.kom > 0).map((seg) => ({ seg, b: segBrief(seg), fav: fav.includes(seg.id), dist: fix ? KP.haversine(fix.lat, fix.lon, seg.lat[0], seg.lon[0]) : null }))
-      .filter((x) => x.fav || x.b.pct <= 112).sort((a, b) => (b.fav - a.fav) || (a.b.pct - b.b.pct)).slice(0, 12);
+      .filter((x) => x.fav || (x.b.pct <= 112 && !(x.seg.pr > 0 && x.seg.pr <= x.seg.kom))).sort((a, b) => (b.fav - a.fav) || (a.b.pct - b.b.pct)).slice(0, 12);
   }
   function renderKomCan() {
     const box = $("komCan"); if (!box) return; box.textContent = "";
@@ -574,8 +577,9 @@
     for (const x of l) {
       const row = E("div", "kc"), st = E("button", "star" + (x.fav ? " on" : ""), x.fav ? "★" : "☆"), main = E("div", "main"), right = E("div", "right"), ti = tryInfo(x.seg.id);
       st.type = "button"; st.setAttribute("aria-label", x.fav ? "Von der Merkliste nehmen" : "Merken"); st.setAttribute("aria-pressed", String(x.fav));
-      st.onclick = (ev) => { ev.stopPropagation(); fav = x.fav ? fav.filter((i) => i !== x.seg.id) : fav.concat(x.seg.id); store.set("kp_fav", fav); renderKomCan(); };
+      st.onclick = (ev) => { ev.stopPropagation(); fav = x.fav ? fav.filter((i) => i !== x.seg.id) : fav.concat(x.seg.id); store.set("kp_fav", fav); renderKomCan(); if (window.__nav && window.__nav.drawSegments) window.__nav.drawSegments(); };
       main.append(E("b", "", x.b.name), E("span", "", `${x.b.len} · ${x.b.grade} · KOM ${x.b.kom}` + (x.dist != null ? ` · ${fmtDist(x.dist)} entfernt` : "")));
+      if (x.seg.pr > 0) main.append(E("span", "try", `Strava-Bestzeit ${fmt(x.seg.pr)} · ${x.seg.pr <= x.seg.kom ? "du hältst den KOM" : Math.round(x.seg.pr - x.seg.kom) + " s fehlen"}`));
       if (ti) main.append(E("span", "try", ti.short + ` (${ti.n === 1 ? "1 Versuch" : ti.n + " Versuche"})`));
       right.append(E("b", "", x.b.need + " W"), E("span", x.b.cls, x.b.pct + " %"));
       row.append(st, main, right);
@@ -1125,12 +1129,25 @@
     put("dAvg", String(rec.mov > 5 ? ((rec.dist / rec.mov) * 3.6).toFixed(1) : "–"));
     put("dAvgP", String(rec.pN ? Math.round(rec.pSum / rec.pN) : "–"));
     put("dElev", String(Math.round(rec.elev)));
+    // Zweite Zeile: gewichtete Leistung (NP), Arbeit und Ø Puls – alle 10 s neu gerechnet, das schont den Akku
+    if (rec.samples.length !== renderDash.n && (rec.samples.length % 10 === 0 || renderDash.n == null || rec.samples.length < renderDash.n)) {
+      renderDash.n = rec.samples.length;
+      let q = 0, s4 = 0, n4 = 0, hs = 0, hn = 0; const win = [];
+      for (const x of rec.samples) { const w = x[6] || 0; win.push(w); q += w; if (win.length > 30) q -= win.shift(); if (win.length === 30) { s4 += Math.pow(q / 30, 4); n4++; } if (x[7]) { hs += x[7]; hn++; } }
+      put("dNp", rec.pN && n4 ? String(Math.round(Math.pow(s4 / n4, 0.25))) : "–");
+      put("dKj", rec.pN ? String(Math.round(rec.pSum / rec.pN * rec.mov / 1000)) : "–");
+      put("dAvgH", hn ? String(Math.round(hs / hn)) : "–");
+    }
     let k = "";
     if (segs.length && S.seg && fresh) {
       if (S.state === 1) k = "Im Segment: " + S.seg.name;
       else if (S.toStart != null) k = `KOM-Start in ${S.toStart >= 1000 ? (S.toStart / 1000).toFixed(1) + " km" : Math.round(S.toStart) + " m"} · ${S.seg.name}`;
     } else if (!segs.length) k = autoStatus() || "Kein KOM-Segment geladen (Menü)";
     put("komStrip", String(k || "KOM-Übersicht"));
+    // Karte: Hinweis auf den nächsten KOM, sobald er näher als 1,5 km ist
+    const mk = $("mapKom"), near = segs.length && S.seg && fresh && (S.state === 1 || (S.toStart != null && S.toStart <= 1500));
+    mk.style.display = near ? "" : "none";
+    if (near) { put("mapKomA", S.state === 1 ? "Im Segment" : `KOM in ${fmtDist(S.toStart)}`); put("mapKomB", `${S.seg.name} · ${Math.round(segInfo(S.seg, rider(), env()).need)} W nötig`); mk.className = "card" + (S.state === 1 ? " live" : ""); }
     $("komChip").className = "card" + (S.state === 1 && fresh ? " live" : "");
   }
 
@@ -1239,6 +1256,7 @@
   $("dark").checked = !!store.get("kp_dark", false);
   $("dark").onchange = () => { store.set("kp_dark", $("dark").checked); applyTheme(); renderMenu(); };
   $("komChip").onclick = () => { autoSw = false; show("ride"); };
+  $("mapKom").onclick = () => { autoSw = false; show("ride"); };
   $("stCheck").onclick = stravaCheck;
   $("segDetails").addEventListener("toggle", renderList);
   $("secDiag").addEventListener("toggle", renderMenu);

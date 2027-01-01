@@ -127,7 +127,12 @@
   #recBtn.stop { background:var(--red); color:#fff; }
 
   /* KOM */
-  #ride { padding:8px 14px 12px; user-select:none; -webkit-user-select:none; }
+  #ride { padding:8px 14px 12px; user-select:none; -webkit-user-select:none; display:none; overflow-y:auto; -webkit-overflow-scrolling:touch; }
+  #ride.on { display:block; }
+  /* Die Live-Anzeige füllt genau einen Bildschirm; die Liste der machbaren KOMs liegt darunter und wird hochgeschoben */
+  #rideLive { display:flex; flex-direction:column; height:100%; }
+  #komCanWrap { padding-top:14px; }
+  #ride.m-seg #komCanWrap { display:none; }
   #segname { font-size:19px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:center; min-height:26px; }
   #targetBox { flex:1 1 auto; display:flex; flex-direction:column; justify-content:center; align-items:center; min-height:0; margin:6px 0; padding:4px 0; }
   #target { font-size:min(34vw, 17vh); line-height:.95; font-weight:700; font-variant-numeric:tabular-nums; letter-spacing:-.03em; }
@@ -606,6 +611,7 @@
 </section>
 
 <section id="ride" class="view">
+ <div id="rideLive">
   <div id="segname">KOM Pacer</div>
   <div id="targetBox" class="card">
     <div class="lbl" id="targetLbl">Soll-Leistung jetzt · Watt</div>
@@ -632,8 +638,11 @@
   <div id="komNext"></div>
   <div id="wind"></div>
   <div id="status">Warte auf GPS …</div>
+ </div>
+ <div id="komCanWrap">
   <h3 class="grp">Machbare KOMs</h3>
   <div id="komCan" class="card"></div>
+ </div>
 </section>
 
 <section id="train" class="view">

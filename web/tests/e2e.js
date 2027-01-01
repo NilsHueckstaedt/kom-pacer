@@ -132,6 +132,11 @@ async function testBikeComputerAndKom(browser) {
   const end = await page.evaluate(() => ({ state: __kp.S.state, result: __kp.S.result, view: document.querySelector(".view.on").id, rec: __kp.rec(), tcx: __kp.tcx() }));
   const expT = seg.total / V;
   check("F10", "Segmentzeit wird auf ±0,5 s gemessen", end.state === 2 && Math.abs(end.result - expT) < 0.5, `${end.result.toFixed(2)} s (rechnerisch ${expT.toFixed(2)} s)`);
+  const tr = await page.evaluate(() => { const t = __kp.tries(), id = Object.keys(t)[0], a = t[id][0], seg = __kp.segs().find((x) => String(x.id) === id);
+    const slow = __kp.addTry(seg, a[1] + 6, [a[2][0] + 0.5, a[2][0] + a[2][1] + 1], 380), i = __kp.tryInfo(seg.id);
+    t[id].pop(); localStorage.setItem("kp_tries", JSON.stringify(t));
+    return { n: Object.keys(t).length, a, slow, text: i.text, cmp: __kp.rideSummary().efforts[0].cmp }; });
+  check("F56", "Versuche je Segment: Zeit, drei Zwischenzeiten und Ø-Leistung werden gespeichert; ein langsamerer Versuch nennt den Rückstand und das Drittel mit dem größten Verlust", tr.n === 1 && Math.abs(tr.a[1] - end.result) < 0.1 && tr.a[2] && Math.abs(tr.a[2][0] + tr.a[2][1] + tr.a[2][2] - tr.a[1]) < 0.2 && tr.a[3] === 410 && /^Erster Versuch/.test(tr.cmp) && /^6,0 s langsamer als dein bester Versuch/.test(tr.slow) && /letzten Drittel \(\+5,0 s\)/.test(tr.slow) && /^2 Versuche · bester .* mit 410 W · zuletzt/.test(tr.text), tr.slow);
   const sum = await page.evaluate(() => { const m = __kp.rideSummary(); document.querySelector('#tabs button[data-v="setup"]').click(); secRide.open = true;
     return { m, said: __kp.said.slice(-1)[0], tiles: [...document.querySelectorAll("#recSum .sg span")].map((x) => x.textContent), eff: (document.querySelector("#recSum .eff") || {}).textContent }; });
   await page.waitForTimeout(400); await page.screenshot({ path: path.join(SHOTS, "menue-zusammenfassung.png") });
@@ -607,6 +612,18 @@ async function testPlus(browser) {
   await page.screenshot({ path: path.join(SHOTS, "training-fahrten.png") });
   check("F55", "Übersicht: Stunden, Kilometer und Höhenmeter der laufenden Woche, acht Wochen mit Balken, umschaltbar auf fünf Monate; Summen stimmen mit den Strava-Fahrten überein", st.w.tiles.length === 3 && /^\d+:\d\d Stunden$/.test(st.w.tiles[0]) && / Kilometer$/.test(st.w.tiles[1]) && / Höhenmeter$/.test(st.w.tiles[2]) && st.w.rows === 8 && st.w.first === "Diese Woche" && st.w.on === "Woche" && st.m.rows === 5 && st.m.on === "Monat" && st.saved === '"m"' && st.okSum && st.up > 0 && st.mN > 0 && !st.over, `${st.w.tiles.join(", ")} · Monat: ${st.m.first}`);
   await page.evaluate(() => document.querySelectorAll("#statBox .segc button")[0].click());
+  // --- Auswertung: Leistungskurve, Wochenbelastung, Frische-Vorschau ---
+  const an = await page.evaluate(async () => { const dur = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 480, 600, 900, 1200, 1800, 2700, 3600], mk = (k) => dur.map((d) => Math.round(k * (250 + 9000 / (d + 5))));
+    __kp.curve2 = () => ({ dur, recent: { n: 4, best: mk(1.04) }, before: { n: 9, best: mk(1) } }); __train.renderAna();
+    const b = document.querySelector("#anaBox"); b.scrollIntoView({ block: "start" }); await new Promise((r) => setTimeout(r, 300));
+    const svgs = b.querySelectorAll("svg"), r = svgs[0].getBoundingClientRect(); svgs[0].dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: r.left + r.width * 0.4, clientY: r.top + 40, pointerType: "touch" }));
+    const fc = __train.forecast(14), wl = __train.weekLoads(8);
+    return { h: [...b.querySelectorAll("h4")].map((x) => x.textContent), tiles: [...b.querySelectorAll(".tile")].map((t) => t.querySelector("b").textContent + " " + t.querySelector("span").textContent + " " + t.querySelector("small").textContent), lines: svgs[0].querySelectorAll("path.ln").length, legend: b.querySelector(".legend").textContent,
+      tip: b.querySelector(".tip").textContent, rows: b.querySelectorAll(".srow").length, notes: [...b.querySelectorAll(".notes li")].map((x) => x.textContent), svgN: svgs.length, fcN: fc.length, planned: fc.some((p) => p.l > 0), wl: wl.reduce((s, o) => s + o.load, 0), tsb: __train.tsb(), over: b.scrollWidth > b.clientWidth + 1 }; });
+  await page.screenshot({ path: path.join(SHOTS, "training-auswertung.png") });
+  await page.evaluate(() => document.querySelector("#anaBox h4:nth-of-type(2)").scrollIntoView({ block: "start" })); await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(SHOTS, "training-auswertung-2.png") });
+  check("F58", "Auswertung: Leistungskurve der letzten vier Wochen gegen davor (Kennzahlen 5 s, 2 min, 20 min mit Veränderung), Belastung je Woche, Frische-Vorschau für 14 Tage nach Plan, dazu Erkenntnisse in Worten", an.h.join("|") === "Leistungskurve|Belastung je Woche|Frische in den nächsten 14 Tagen" && an.tiles.length === 3 && /^335 Watt · 2 min \+13 W zu davor$/.test(an.tiles[1]) && an.lines === 2 && an.legend === "Letzte 4 WochenDavor" && /Letzte 4 Wochen \d+ W · davor \d+ W/.test(an.tip) && an.rows === 8 && an.svgN === 2 && an.fcN === 14 && an.wl > 0 && an.tsb != null && an.notes.length === 3 && /2-Minuten-Leistung liegt bei 335 W – 13 W mehr/.test(an.notes[0]) && !an.over, an.notes.join(" | "));
   // --- Formkurve ---
   await page.evaluate(() => document.querySelector("#formBox").scrollIntoView({ block: "center" })); await page.waitForTimeout(500);
   const f0 = await page.evaluate(() => { const b = document.querySelector("#formBox"), svg = b.querySelector("svg"), r = svg.getBoundingClientRect();
@@ -630,6 +647,17 @@ async function testPlus(browser) {
   await page.click('#tabs button[data-v="ride"]'); await page.waitForTimeout(1500);
   const kv = await page.evaluate(() => ({ t: komVerdict.textContent, c: komVerdict.className }));
   check("F44", "KOM-Reiter nennt, ob das nächste Segment machbar ist", /^(Machbar|Knapp machbar|Sehr schwer|Derzeit außer Reichweite).* \(\d+ % deiner Leistung\)$/.test(kv.t) && /ok|warn|bad/.test(kv.c), kv.t);
+  await page.evaluate(() => document.querySelector("#komCan").scrollIntoView({ block: "start" })); await page.waitForTimeout(300);
+  const kc0 = await page.evaluate(() => { const rows = [...document.querySelectorAll("#komCan .kc")]; return { n: rows.length, pct: rows.map((r) => parseInt(r.querySelector(".right span").textContent)), w: rows[0] && rows[0].querySelector(".right b").textContent, last: rows.length && rows[rows.length - 1].querySelector(".main b").textContent, hint: (document.querySelector("#komCan .formHint") || {}).textContent }; });
+  await page.evaluate(() => { const rows = document.querySelectorAll("#komCan .kc"); rows[rows.length - 1].querySelector(".star").click(); });
+  await page.waitForFunction(() => /^Bester Tag: /.test((document.querySelector("#komCan .day") || {}).textContent || ""), null, { timeout: 6000 }).catch(() => {});
+  const kc1 = await page.evaluate(() => { const r = document.querySelector("#komCan .kc"); return { first: r.querySelector(".main b").textContent, on: r.querySelector(".star").classList.contains("on"), day: (r.querySelector(".day") || {}).textContent, fav: JSON.parse(localStorage.getItem("kp_fav")).length, over: komCan.scrollWidth > komCan.clientWidth + 1 }; });
+  await page.screenshot({ path: path.join(SHOTS, "kom-machbar.png") });
+  await page.evaluate(() => document.querySelector("#komCan .kc .main").click()); await page.waitForTimeout(500);
+  const kc2 = await page.evaluate(() => ({ view: document.querySelector(".view.on").id, sheet: segSheet.style.display !== "none" && segSheet.querySelector(".t").textContent }));
+  await page.evaluate(() => { const x = segSheet.querySelector(".x"); if (x) x.click(); document.querySelector("#komCan .star").click(); });
+  check("F57", "Machbare KOMs: Liste nach nötiger Leistung sortiert (leichteste zuerst), Stern merkt ein Segment vor, setzt es nach oben und zeigt den besten Tag; Tipp öffnet es auf der Karte", kc0.n >= 1 && kc0.pct.every((p, i) => i === 0 || p >= kc0.pct[i - 1]) && kc0.pct.every((p) => p <= 112) && /^\d+ W$/.test(kc0.w) && kc1.first === kc0.last && kc1.on && kc1.fav === 1 && /^Bester Tag: .* Uhr · .* · \d+ W \(\d+ %\)$/.test(kc1.day || "") && !kc1.over && kc2.view === "map-view" && kc2.sheet === kc1.first, `${kc0.n} Segmente, ${kc0.pct.join("/")} % · ${kc1.day}`);
+  await page.click('#tabs button[data-v="ride"]'); await page.waitForTimeout(300);
   const bk = await page.evaluate(() => { localStorage.setItem("kp_cfg", JSON.stringify(__kp.cfg())); const b = __kp.backupData(), keys = Object.keys(b.data), cfg = JSON.parse(b.data.kp_cfg); cfg.ftp = 261; b.data.kp_cfg = JSON.stringify(cfg); b.data.kp_strava = '{"secret":"x"}';
     const bad = [__kp.restore("kein json"), __kp.restore('{"app":"anders","data":{}}')], ok = __kp.restore(JSON.stringify(b));
     return { keys, bad, ok, ftp: JSON.parse(localStorage.getItem("kp_cfg")).ftp, strava: JSON.parse(localStorage.getItem("kp_strava")).access }; });

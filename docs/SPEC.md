@@ -65,6 +65,9 @@ Jede Anforderung hat eine Nummer; die Tests in `web/tests/e2e.js` nennen die Num
 | F53 | Abgleich Trainer ↔ Powermeter: Kommt die Leistung vom Powermeter am Rad, führt die App die Vorgabe an den Smart-Trainer nach (höchstens −30 % bis +50 %), bis am Powermeter die Ziel-Watt ankommen; der gefundene Faktor bleibt gespeichert | „Den Abgleich muss die App mit machen“ |
 | F54 | Auf der Rolle läuft die iPhone-App im Hintergrund weiter (z. B. wenn ein Video vorn ist): Solange Training oder Aufzeichnung laufen, hält ein grober Standortdienst sie wach | „Läuft die App im Hintergrund weiter wenn ich Netflix an habe?“ – „Ja“ |
 | F55 | Übersicht „Deine Fahrten“ im Reiter Training: Stunden, Kilometer und Höhenmeter je Woche (acht Wochen) und je Monat (fünf Monate) aus den Strava-Fahrten, mit Balken für die Fahrzeit | „Bau die Übersicht meiner Aktivitäten pro Woche und Monat ein“ |
+| F56 | Eigene Versuche je Segment: Zeit, drei Zwischenzeiten und Ø-Leistung werden gespeichert; nach dem Segment und im Segment-Fenster steht der Vergleich mit dem besten Versuch samt dem Drittel, in dem die Zeit liegt | „KOM Jagd gefällt mir“ |
+| F57 | „Machbare KOMs“ im KOM-Reiter: geladene Segmente nach nötiger Leistung im Verhältnis zur eigenen Höchstleistung (höchstens 112 %), leichteste zuerst; Stern merkt ein Segment vor und zeigt dazu den besten Tag nach Windvorhersage; Hinweis zur Frische von heute | „Bei KOM-Merkliste vor allem die, die machbar sind mit meinen Werten“ |
+| F58 | „Auswertung“ im Reiter Training: Leistungskurve der letzten vier Wochen gegen die Zeit davor, Belastung je Woche, Frische-Vorschau für 14 Tage nach Plan, dazu Erkenntnisse in Worten | „ein paar coole Diagramme zur Form und noch bessere Auswertung und Analysen“ |
 
 ### Nicht funktional
 
@@ -175,6 +178,9 @@ nachgebildeten Bluetooth-Sensoren und nachgebildeten Diensten. Mit `--online` zu
 | F53 | ja, als Rechnung mit nachgebildeter Abweichung | das Verhalten am echten KICKR ROLLR (Einschwingzeit, Ruhe der Regelung) |
 | F54 | nur dass der Dienst startet und endet | ob iOS die App damit wirklich weiterlaufen lässt und die Trainer-Regelung im Hintergrund arbeitet |
 | F55 | ja, mit nachgebildeten Strava-Fahrten | die Zahlen mit echten Strava-Daten |
+| F56 | ja, in der Fahrsimulation | Zwischenzeiten bei echtem GPS |
+| F57 | ja, mit nachgebildeten Segmenten und Wetter | Auswahl und Reihenfolge mit echten Strava-Segmenten |
+| F58 | ja, mit nachgebildeten Bestleistungen und Fahrten | die Zahlen mit echten Strava-Daten |
 | N3, N5 | ja | – |
 | N7, N8 | ja | Offline-Start auf dem iPhone (Safari und Home-Bildschirm) |
 | N9 | nein (nur über die übrigen Tests abgesichert) | tatsächlicher Akkuverbrauch auf dem iPhone |

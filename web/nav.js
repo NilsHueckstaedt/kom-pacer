@@ -60,6 +60,7 @@
     const x = el("button", "x", "×"); x.setAttribute("aria-label", "Schließen"); x.onclick = hideSeg;
     el("b", "t", b.name);
     el("div", "row", `${b.len} · ${b.grade} · KOM ${b.kom}`);
+    const ti = kp.tryInfo(seg.id); if (ti) el("div", "tries", ti.text);
     const g = el("div", "grid", "");
     for (const [v, l] of [[b.kmh, "Ø km/h nötig"], [b.need, "Ø Watt nötig"], [b.cap, "dein Maximum"]]) { const c = document.createElement("div"), n = document.createElement("b"), t = document.createElement("span"); n.textContent = v; t.textContent = l; c.append(n, t); g.append(c); }
     el("div", "verdict " + b.cls, `${b.verdict} (${b.pct} % deiner Leistung)`);
@@ -419,5 +420,5 @@
   kp.onSegs(() => { if (!map || segDraw) return; segDraw = setTimeout(() => { segDraw = null; drawSegments(); }, 300); });
   kp.awake.push(() => !!route);
   $("roundBtn").onclick = () => { if (!map) return; showRound(); };
-  window.__nav = { showRound, navigateTo, loadGpx, route: () => route, state: () => ({ prog, off, offCount }) };
+  window.__nav = { showSeg, showRound, navigateTo, loadGpx, route: () => route, state: () => ({ prog, off, offCount }) };
 })();

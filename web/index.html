@@ -445,12 +445,37 @@
   #statBox .tile { display:flex; flex-direction:column; min-width:0; }
   #statBox .tile b { font-size:30px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.1; }
   #statBox .tile span { font-size:13px; color:var(--dim); }
-  #statBox .srow { padding:8px 0; border-top:.5px solid var(--line); }
-  #statBox .srow .top { display:flex; justify-content:space-between; gap:10px; font-size:14px; }
-  #statBox .srow .val { color:var(--dim); font-variant-numeric:tabular-nums; white-space:nowrap; }
-  #statBox .bar { height:6px; border-radius:3px; background:var(--fill); margin-top:6px; overflow:hidden; }
-  #statBox .bar i { display:block; height:100%; border-radius:3px; background:var(--s1); transition:width .35s ease; }
-  @media (prefers-reduced-motion: reduce) { #statBox .bar i { transition:none; } }
+  .srow { padding:8px 0; border-top:.5px solid var(--line); }
+  .srow .top { display:flex; justify-content:space-between; gap:10px; font-size:14px; }
+  .srow .val { color:var(--dim); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .srow .sbar { height:6px; border-radius:3px; background:var(--fill); margin-top:6px; overflow:hidden; }
+  .srow .sbar i { display:block; height:100%; border-radius:3px; background:var(--s1); transition:width .35s ease; }
+  @media (prefers-reduced-motion: reduce) { .srow .sbar i { transition:none; } }
+  #anaBox { padding:16px; margin-bottom:12px; }
+  #anaBox > .hint { margin:8px 0 0; padding:0; }
+  #anaBox h4 { margin:22px 0 10px; font-size:17px; font-weight:600; } #anaBox h4:first-child, #anaBox .notes + h4 { margin-top:6px; }
+  #anaBox .notes { margin:0 0 6px; padding:0 0 0 18px; font-size:15px; line-height:1.4; } #anaBox .notes li { margin:0 0 8px; }
+  #anaBox .tiles { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:14px; }
+  #anaBox .tile { display:flex; flex-direction:column; min-width:0; }
+  #anaBox .tile b { font-size:30px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.1; }
+  #anaBox .tile span { font-size:14px; } #anaBox .tile small { font-size:12px; color:var(--dim); }
+  #anaBox .tile small.ok { color:var(--grn); }
+  .chart .grid.zero { stroke:var(--dim); }
+  #komCan { padding:6px 16px 14px; margin-bottom:12px; }
+  #komCan > .hint { margin:10px 0 0; padding:0; }
+  #komCan .formHint { margin:10px 0 4px; font-size:14px; } #komCan .formHint.ok { color:var(--grn); } #komCan .formHint.warn { color:var(--yel); }
+  #komCan .kc { display:flex; align-items:center; gap:10px; padding:10px 0; border-top:.5px solid var(--line); cursor:pointer; }
+  #komCan .kc:first-child, #komCan .formHint + .kc { border-top:0; }
+  #komCan .star { flex:0 0 44px; height:44px; border:0; background:none; font-size:24px; line-height:1; color:var(--dim); padding:0; }
+  #komCan .star.on { color:var(--accent); }
+  #komCan .main { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
+  #komCan .main b { font-size:16px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #komCan .main span { font-size:13px; color:var(--dim); } #komCan .main .try, #komCan .main .day { color:var(--fg); }
+  #komCan .right { flex:0 0 auto; text-align:right; display:flex; flex-direction:column; font-variant-numeric:tabular-nums; }
+  #komCan .right b { font-size:17px; } #komCan .right span { font-size:13px; font-weight:600; }
+  #komCan .right .ok { color:var(--grn); } #komCan .right .warn { color:var(--yel); } #komCan .right .bad { color:var(--red); }
+  #segSheet .tries { font-size:14px; margin:6px 0 2px; line-height:1.35; }
+  .effCmp { margin:2px 0 8px; font-size:13px; color:var(--dim); line-height:1.35; }
   #formBox { padding:16px; }
   #formBox > .hint { margin:0; padding:0; }
   #formBox .tiles { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:14px; }
@@ -607,6 +632,8 @@
   <div id="komNext"></div>
   <div id="wind"></div>
   <div id="status">Warte auf GPS …</div>
+  <h3 class="grp">Machbare KOMs</h3>
+  <div id="komCan" class="card"></div>
 </section>
 
 <section id="train" class="view">
@@ -630,6 +657,9 @@
 
     <h3 class="grp">Deine Form</h3>
     <div id="formBox" class="card"></div>
+
+    <h3 class="grp">Auswertung</h3>
+    <div id="anaBox" class="card"></div>
 
     <h3 class="grp" id="ownHead">Eigene Trainings</h3>
     <div id="planList"></div>

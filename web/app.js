@@ -819,7 +819,7 @@
   const resumed = !!rec.on && Date.now() - recLastT < 30 * 60000;
   rec.on = resumed;
   const saveRec = () => { if (!store.set("kp_rec", rec) && !saveRec.warned) { saveRec.warned = true; toast("Speicher voll – bitte Fahrt speichern oder exportieren."); } };
-  const flush = () => { if (restore.done) return; if (rec.samples.length) saveRec(); if (segSave) saveSegs(); };
+  const flush = () => { if (restore.done || window.__kpNoFlush) return; if (rec.samples.length) saveRec(); if (segSave) saveSegs(); };
   window.addEventListener("pagehide", flush);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flush(); });
   let recLast = null, altS = null, altRef = null, recTicks = 0;
@@ -1063,7 +1063,7 @@
     if ($("secDiag").open) {
       let bytes = 0;
       try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); bytes += k.length + (localStorage.getItem(k) || "").length; } } catch (e) {}
-      put("diagInfo", `Speicher: ${(bytes / 1048576).toFixed(2).replace(".", ",")} von etwa 5 MB belegt · ${segs.length} Segmente · ${rec.samples.length} Messpunkte · Offline-Start: ${navigator.serviceWorker && navigator.serviceWorker.controller ? "bereit" : "nicht aktiv"}`);
+      put("diagInfo", `Speicher: ${(bytes / 1048576).toFixed(2).replace(".", ",")} von etwa 5 MB belegt · ${segs.length} Segmente · ${rec.samples.length} Messpunkte · Offline-Start: ${window.__native ? (window.__native.offline ? "läuft gerade ohne Netz aus der eingebauten Fassung" : "in der App eingebaut") + (window.__native.store ? ", Daten im Gerätespeicher gesichert" : "") : navigator.serviceWorker && navigator.serviceWorker.controller ? "bereit" : "nicht aktiv"}`);
       put("diagErr", errLog.length ? errLog.slice().reverse().map((x) => `${new Date(x.t).toLocaleString("de-DE")} · ${x.w}: ${x.m}${x.n ? ` (${x.n}×)` : ""}`).join("\n") : "Keine Fehler aufgezeichnet.");
     }
   }

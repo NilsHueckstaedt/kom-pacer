@@ -61,6 +61,7 @@ Jede Anforderung hat eine Nummer; die Tests in `web/tests/e2e.js` nennen die Num
 | F49 | Zusammenfassung der Fahrt im Menü (Strecke, Zeit, Ø- und Höchstwerte, Arbeit, Höhenmeter, gefahrene Segmente mit Zeit gegen KOM); Hinweis darauf beim Pausieren; Ansage am Segment-Ende. Die Datenanzeige schreibt nur geänderte Werte | Prüfrunde 4 |
 | F50 | Knöpfe, die etwas löschen (Aufzeichnung verwerfen, Plan entfernen, Strava trennen), sind rot und fragen nach; ohne Aufzeichnung sind Export und Verwerfen ausgeblendet | Prüfrunde 5 |
 | F51 | Der Trainingsplan zielt auf KOMs von rund zwei Minuten: Block 1 Grundlage und VO2max, Block 2 Aufbau der 2-Minuten-Leistung (135–140 % der FTP), Block 3 KOM-Tempo (150–160 %), Laktat-Härte und KOM-Proben. Ein 2-Minuten-Test in Woche 1, 8 und 12 misst die Leistung; harte Intervalle ab 130 % richten sich danach (±20 % bzw. +25 %) | „auf KOMs trainieren, also 2 min Leistung“ |
+| F52 | Die iPhone-App startet auch ohne Netz: Sie bringt die App-Fassung vom Bau mit und lädt sie, wenn die Netz-Fassung nicht erreichbar ist. Einstellungen, Plan, Segmente und die laufende Fahrt liegen zusätzlich im Gerätespeicher, damit beide Fassungen denselben Stand haben | „start auch ohne Netz einbauen“ |
 
 ### Nicht funktional
 
@@ -167,6 +168,7 @@ nachgebildeten Bluetooth-Sensoren und nachgebildeten Diensten. Mit `--online` zu
 | F49 | ja | – |
 | F50 | ja (Verwerfen); Strava trennen nur gelesen | – |
 | F51 | ja | ob die Vorgaben in der Praxis fahrbar sind |
+| F52 | nur der Datenabgleich mit nachgebildetem Gerätespeicher | der Start ohne Netz selbst und der Wechsel zwischen beiden Fassungen am iPhone |
 | N3, N5 | ja | – |
 | N7, N8 | ja | Offline-Start auf dem iPhone (Safari und Home-Bildschirm) |
 | N9 | nein (nur über die übrigen Tests abgesichert) | tatsächlicher Akkuverbrauch auf dem iPhone |

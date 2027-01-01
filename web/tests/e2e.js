@@ -671,6 +671,13 @@ async function testPlus(browser) {
     return { keys, bad, ok, ftp: JSON.parse(localStorage.getItem("kp_cfg")).ftp, strava: JSON.parse(localStorage.getItem("kp_strava")).access }; });
   check("F45", "Datensicherung enthält Einstellungen, Plan und Segmente, aber keine Strava-Schlüssel; Einlesen stellt sie wieder her, Fremddateien werden abgelehnt", bk.keys.includes("kp_cfg") && bk.keys.includes("kp_tp") && bk.keys.includes("kp_segs") && !bk.keys.includes("kp_strava") && !bk.keys.includes("kp_token") && bk.bad.every((x) => /keine Sicherung/.test(x)) && bk.ok === "" && bk.ftp === 261 && bk.strava === "TOK", `${bk.keys.length} Einträge · FTP nach dem Einlesen ${bk.ftp}`);
   check("N5", "Keine Skriptfehler", page.errs.length === 0, page.errs.join("; "));
+  // --- neue Fassung lädt von selbst (ohne Service Worker, wie in der iPhone-App) ---
+  const up0 = await page.evaluate(async () => { const idle = await __kp.checkUpdate(), of = window.fetch; window.__mark = 1; try { sessionStorage.removeItem("kp_upd"); } catch (e) {}
+    window.fetch = async (u, o) => (/\.(js|html)$/.test(String(u)) ? new Response("", { headers: { etag: o && o.cache === "force-cache" ? '"alt"' : '"neu"' } }) : of(u, o));
+    __kp.rec().on = true; const found = await __kp.checkUpdate(), hint = toast.style.display !== "none" && toast.textContent, still = window.__mark === 1;
+    __kp.rec().on = false; __kp.checkUpdate(); return { idle, found, hint, still }; });
+  const reloaded = await page.waitForFunction(() => !window.__mark && !!window.__kp, null, { timeout: 9000 }).then(() => true).catch(() => false);
+  check("N11", "Eine neue Fassung im Netz wird erkannt: während der Aufzeichnung nur ein Hinweis, sonst lädt sie von selbst; ohne Änderung passiert nichts", up0.idle === false && up0.found === true && /^Neue Version verfügbar/.test(up0.hint || "") && up0.still && reloaded, JSON.stringify(up0) + " · neu geladen: " + reloaded);
   await ctx.close();
 }
 

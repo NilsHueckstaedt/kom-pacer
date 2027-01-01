@@ -229,8 +229,9 @@
     return c;
   }
   // ---------- Strava-Abgleich, Formkurve und Vorschläge ----------
-  // Fahrten der letzten 180 Tage: [id, Tag, Sekunden, Watt|null, gemessen 0/1, Name]
+  // Fahrten der letzten 180 Tage: [id, Tag, Sekunden, Watt|null, gemessen 0/1, Name, Meter, Höhenmeter]
   let acts = kp.store.get("kp_acts", null); if (!acts || !Array.isArray(acts.list)) acts = { at: 0, list: [] };
+  if (acts.list.length && acts.list[0].length < 8) acts.at = 0;             // ältere Fassung ohne Strecke und Höhenmeter: neu laden
   const DAYMS = 86400000, plus = (d, n) => { const x = day(d); x.setDate(x.getDate() + n); return iso(x); };
   let syncing = false;
   async function sync(force) {
@@ -241,7 +242,7 @@
       const l = await kp.stravaGet(`/athlete/activities?after=${Math.floor((Date.now() - 180 * DAYMS) / 1000)}&per_page=200`);
       if (!Array.isArray(l)) throw new Error("keine Liste");
       acts = { at: Date.now(), list: l.filter((a) => /Ride$/.test(a.sport_type || a.type || "") && !/EBike/.test(a.sport_type || a.type || "") && a.moving_time > 0)
-        .map((a) => [a.id, String(a.start_date_local || a.start_date).slice(0, 10), a.moving_time, Math.round(a.weighted_average_watts || a.average_watts || 0) || null, a.device_watts ? 1 : 0, String(a.name || "Fahrt").slice(0, 40)]) };
+        .map((a) => [a.id, String(a.start_date_local || a.start_date).slice(0, 10), a.moving_time, Math.round(a.weighted_average_watts || a.average_watts || 0) || null, a.device_watts ? 1 : 0, String(a.name || "Fahrt").slice(0, 40), Math.round(a.distance || 0), Math.round(a.total_elevation_gain || 0)]) };
       kp.store.set("kp_acts", acts);
       const n = match();
       if (n) msg(n === 1 ? "Eine Fahrt aus Strava als erledigt übernommen." : `${n} Fahrten aus Strava als erledigt übernommen.`, "ok");
@@ -277,6 +278,40 @@
   const tsbWord = (t) => (t < -25 ? "sehr müde" : t < -10 ? "im Aufbau" : t <= 5 ? "ausgeglichen" : t <= 20 ? "frisch" : "ausgeruht");
   const SVG = (tag, at, text) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in at) e.setAttribute(k, at[k]); if (text != null) e.textContent = text; return e; };
   const H = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  // ---------- Übersicht: Fahrten je Woche und Monat ----------
+  let statMode = kp.store.get("kp_statm", "w") === "m" ? "m" : "w";
+  function stats(mode, n) {                 // neueste Zeitspanne zuerst
+    const t = today(), d0 = day(t), out = [], dm = (x) => +x.slice(8) + "." + +x.slice(5, 7) + ".";
+    for (let i = 0; i < n; i++) {
+      let from, to, label;
+      if (mode === "m") { const a = new Date(d0.getFullYear(), d0.getMonth() - i, 1, 12), b = new Date(d0.getFullYear(), d0.getMonth() - i + 1, 0, 12); from = iso(a); to = iso(b); label = a.toLocaleDateString("de-DE", { month: "long", year: "numeric" }); }
+      else { from = plus(t, -((d0.getDay() + 6) % 7) - 7 * i); to = plus(from, 6); label = i === 0 ? "Diese Woche" : i === 1 ? "Letzte Woche" : dm(from) + "–" + dm(to); }
+      const o = { label, from, to, sec: 0, m: 0, up: 0, n: 0 };
+      for (const a of acts.list) if (a[1] >= from && a[1] <= to) { o.sec += a[2]; o.m += a[6] || 0; o.up += a[7] || 0; o.n++; }
+      out.push(o);
+    }
+    return out;
+  }
+  function renderStats() {
+    const box = $("statBox"); if (!box) return; box.textContent = "";
+    const conn = !!(window.__strava && window.__strava.connected());
+    if (!acts.list.length) { box.append(H("p", "hint", conn ? (acts.at ? "In den letzten sechs Monaten gibt es keine Fahrten in Strava." : "Fahrten werden aus Strava geladen …") : "Verbinde Strava im Menü – dann stehen hier deine Stunden, Kilometer und Höhenmeter je Woche und Monat.")); return; }
+    const hm = (s) => Math.floor(s / 3600) + ":" + String(Math.floor(s % 3600 / 60)).padStart(2, "0"), num = (x) => Math.round(x).toLocaleString("de-DE");
+    const l = stats(statMode, statMode === "m" ? 5 : 8), cur = l[0], max = Math.max(1, ...l.map((o) => o.sec));
+    const seg = H("div", "segc");
+    for (const [k, t] of [["w", "Woche"], ["m", "Monat"]]) { const b = H("button", k === statMode ? "on" : "", t); b.type = "button"; b.onclick = () => { statMode = k; kp.store.set("kp_statm", k); renderStats(); }; seg.append(b); }
+    box.append(seg);
+    box.append(H("p", "now", `${cur.label} · ${cur.n === 1 ? "1 Fahrt" : cur.n + " Fahrten"}`));
+    const tiles = H("div", "tiles");
+    for (const [v, u] of [[hm(cur.sec), "Stunden"], [num(cur.m / 1000), "Kilometer"], [num(cur.up), "Höhenmeter"]]) { const t = H("div", "tile"); t.append(H("b", "", v), H("span", "", u)); tiles.append(t); }
+    box.append(tiles);
+    for (const o of l) {
+      const r = H("div", "srow"), top = H("div", "top"), bar = H("div", "bar"), f = H("i");
+      top.append(H("span", "lbl", o.label), H("span", "val", o.n ? `${hm(o.sec)} h · ${num(o.m / 1000)} km · ${num(o.up)} Hm` : "keine Fahrt"));
+      f.style.width = (o.sec / max * 100).toFixed(1) + "%"; bar.append(f); r.append(top, bar); box.append(r);
+    }
+    box.append(H("p", "hint", "Balken: Fahrzeit. Quelle: deine Radfahrten in Strava, letzte sechs Monate."));
+  }
   function renderForm() {
     const box = $("formBox"); box.textContent = "";
     const conn = !!(window.__strava && window.__strava.connected());
@@ -357,7 +392,7 @@
   let openWk = null;
   function renderList() {
     const td = today();
-    renderAdvice(td); renderForm();
+    renderAdvice(td); renderStats(); renderForm();
     // 1) Was steht an?
     const nextBox = $("planNext"); nextBox.innerHTML = "";
     const todo = tp.concat(plan).filter((w) => !w.done && w.date && w.date >= td).sort((x, y) => x.date.localeCompare(y.date))[0];
@@ -574,5 +609,5 @@
   if (run) run.paused = true;       // nach Neuladen: pausiert fortsetzen
   renderList(); render();
   kp.awake.push(() => !!run && !run.paused);
-  window.__train = { eff, p2: () => p2, sync, match, form, advice: () => advice(today()), acts: () => acts, erg: () => T, ergMatch, ergK: () => M.k, parseText, parseZwo, add, start, tp: () => tp, plan: () => plan, run: () => run, watts };
+  window.__train = { eff, p2: () => p2, sync, match, form, advice: () => advice(today()), acts: () => acts, stats, erg: () => T, ergMatch, ergK: () => M.k, parseText, parseZwo, add, start, tp: () => tp, plan: () => plan, run: () => run, watts };
 })();

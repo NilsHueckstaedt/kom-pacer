@@ -72,6 +72,19 @@
       call("BackgroundGeolocation", "removeWatcher", { id: w.cb }).catch(() => {});
     });
     window.__native.gps = true;
+
+    // Auf der Rolle gibt es keinen Standort. Damit Aufzeichnung und Trainer-Regelung weiterlaufen, wenn eine andere App
+    // vorn ist, läuft der Standortdienst dann nur zum Wachbleiben mit – grob (alle 500 m), das schont den Akku.
+    let keep = null;
+    setInterval(() => {
+      const kp = window.__kp, tr = window.__train; if (!kp || !kp.indoor) return;
+      const need = kp.indoor() && ((kp.rec && kp.rec().on) || !!(tr && tr.run && tr.run()));
+      if (need && keep == null) keep = cap.nativeCallback("BackgroundGeolocation", "addWatcher", {
+        backgroundTitle: "KOM Pacer läuft weiter", backgroundMessage: "Training und Aufzeichnung laufen im Hintergrund.",
+        requestPermissions: true, stale: true, distanceFilter: 500 }, () => {});
+      else if (!need && keep != null) { call("BackgroundGeolocation", "removeWatcher", { id: keep }).catch(() => {}); keep = null; }
+      window.__native.keep = keep != null;
+    }, 5000);
   }
 
   // ---------- Bildschirm wach halten ----------

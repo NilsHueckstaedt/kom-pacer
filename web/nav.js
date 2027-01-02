@@ -41,7 +41,7 @@
 
   // Segmente nach Machbarkeit gefärbt: grün = machbar, orange = knapp oder sehr schwer, grau = derzeit außer Reichweite; gemerkte tragen einen Stern
   const SEGCOL = { ok: "#1f9d55", warn: "#e08a00", bad: "#8e8e93" };
-  let segStyles = [];
+  let segStyles = [], windKey = "";
   function drawSegments() {
     if (!map) return;
     if (segLayer) segLayer.remove();
@@ -55,6 +55,13 @@
       L.polyline(pts, { color: col, weight: 26, opacity: 0 }).on("click", open).addTo(segLayer);     // breite Tippfläche
       if (isFav) L.marker([s.lat[0], s.lon[0]], { icon: L.divIcon({ className: "favPin", html: "★", iconSize: [26, 26], iconAnchor: [13, 13] }) }).on("click", open).addTo(segLayer);
       else L.circleMarker([s.lat[0], s.lon[0]], { radius: 7, color: "#fff", weight: 2, fillColor: col, fillOpacity: 1 }).on("click", open).addTo(segLayer);
+    }
+    // Wind-Pfeil in der Mitte jedes Segments: zeigt, wohin der Wind weht; grün = hilft, rot = bremst, grau = kaum Einfluss
+    const e = kp.env(), r = kp.rider(); windKey = e.manual || e.auto ? Math.round(e.ws) + "|" + Math.round(e.wd / 10) + "|" + kp.group() : "";
+    if (windKey && e.ws >= 1) for (const s of kp.segs()) {
+      const hw = kp.segInfo(s, r, e).hw, m = s.lat.length >> 1, cls = hw <= -0.7 ? "ok" : hw >= 0.7 ? "bad" : "mid";
+      const st = segStyles.find((x) => x.id === s.id); if (st) st.wind = cls;
+      L.marker([s.lat[m], s.lon[m]], { interactive: false, keyboard: false, icon: L.divIcon({ className: "windPin " + cls, html: `<i style="transform:rotate(${Math.round(e.wd + 180)}deg)">↑</i>`, iconSize: [22, 22], iconAnchor: [11, 11] }) }).addTo(segLayer);
     }
     if (segStyles.length && !kp.store.get("kp_leg", false)) { kp.store.set("kp_leg", true); kp.toast("Segmente auf der Karte: grün = machbar, orange = knapp, grau = derzeit außer Reichweite."); }
   }
@@ -194,8 +201,62 @@
     r.steps.push({ d: r.total, text: "Ziel erreicht", say: "Ziel erreicht", icon: ICON_FLAG });
   }
 
+  // ---------- Höhenprofil und Regen entlang der Route ----------
+  let prof = null, rain = null;
+  async function loadProfile() {
+    const r = route; prof = null; $("routeProf").style.display = "none";
+    if (!r) return;
+    const step = Math.max(1, Math.floor(r.lat.length / 400)), ll = []; for (let i = 0; i < r.lat.length; i += step) ll.push([r.lat[i], r.lon[i]]);
+    const pts = await kp.withElevation(ll, {}).catch(() => null);
+    if (r !== route || !pts) return;
+    const n = 80, d = [0]; for (let i = 1; i < pts.length; i++) d.push(d[i - 1] + KP.haversine(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]));
+    const tot = d[d.length - 1] || 1, ele = []; for (let k = 0; k < n; k++) ele.push(KP.interp(d, pts.map((p) => p[2]), tot * k / (n - 1)));
+    const lo = Math.min(...ele), hi = Math.max(...ele); if (hi - lo < 3) return;                 // flach: kein Profil nötig
+    let up = 0; for (let k = 1; k < n; k++) if (ele[k] > ele[k - 1]) up += ele[k] - ele[k - 1];
+    // Segmente auf der Route: Start und Ziel liegen nah an der Strecke
+    const marks = []; for (const s of kp.segs()) { const a = nearAlong(r, s.lat[0], s.lon[0]), L = s.lat.length - 1, b = nearAlong(r, s.lat[L], s.lon[L]); if (a != null && b != null && b > a) marks.push([a / r.total, b / r.total]); }
+    prof = { ele, lo, hi, up: Math.round(up), marks };
+    const y = (v) => (30 - (v - lo) / (hi - lo) * 26).toFixed(1), x = (k) => (k / (n - 1) * 100).toFixed(1);
+    $("rpArea").setAttribute("d", `M0,32 L${ele.map((v, k) => x(k) + "," + y(v)).join(" L")} L100,32 Z`);
+    $("rpSegs").setAttribute("d", marks.map(([a, b]) => { const ka = Math.round(a * (n - 1)), kb = Math.max(ka + 1, Math.round(b * (n - 1))); let p = `M${x(ka)},${y(ele[ka])}`; for (let k = ka + 1; k <= kb && k < n; k++) p += ` L${x(k)},${y(ele[k])}`; return p; }).join(" "));
+    $("routeProf").style.display = ""; $("routeProf").setAttribute("aria-label", `Höhenprofil der Route: ${prof.up} Höhenmeter, ${marks.length} Segment${marks.length === 1 ? "" : "e"} unterwegs`);
+    put("rpTxt", `${prof.up} hm` + (marks.length ? ` · ${marks.length} KOM${marks.length === 1 ? "" : "s"}` : ""));
+  }
+  function nearAlong(r, la, lo) { let best = 60, at = null; const st = Math.max(1, Math.floor(r.lat.length / 600)); for (let i = 0; i < r.lat.length; i += st) { const x = KP.haversine(la, lo, r.lat[i], r.lon[i]); if (x < best) { best = x; at = r.d[i]; } } return at; }
+  const put = (id, t) => { const el = $(id); if (el.textContent !== t) el.textContent = t; };
+  async function checkRain(v) {
+    const r = route; if (!r) return;
+    rain = { at: Date.now(), txt: "" };
+    try {
+      const sp = v > 3 ? 0.5 * v + 0.5 * 6.1 : 6.1, rest = r.total - prog, k = Math.min(6, Math.max(1, Math.ceil(rest / 5000))), P = [];
+      for (let i = 1; i <= k; i++) { const dd = prog + rest * i / k; P.push({ d: dd, la: KP.interp(r.d, r.lat, dd), lo: KP.interp(r.d, r.lon, dd), t: Date.now() + (dd - prog) / sp * 1000 }); }
+      let j = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${P.map((p) => p.la.toFixed(3)).join(",")}&longitude=${P.map((p) => p.lo.toFixed(3)).join(",")}&hourly=precipitation_probability,precipitation&forecast_days=2&timezone=auto`)).json();
+      if (!Array.isArray(j)) j = P.map(() => j);
+      if (r !== route) return;
+      for (let i = 0; i < P.length; i++) { const h = j[i] && j[i].hourly; if (!h || !h.time) continue; const hr = new Date(P[i].t), key = `${hr.getFullYear()}-${String(hr.getMonth() + 1).padStart(2, "0")}-${String(hr.getDate()).padStart(2, "0")}T${String(hr.getHours()).padStart(2, "0")}:00`, x = h.time.indexOf(key);
+        const pp = x < 0 ? 0 : h.precipitation_probability[x] || 0;
+        if (pp >= 50) { const min = Math.round((P[i].t - Date.now()) / 60000); rain.txt = `Regen wahrscheinlich (${pp} %) bei km ${((P[i].d - prog) / 1000).toFixed(rest < 10000 ? 1 : 0).replace(".", ",")} – in etwa ${min < 60 ? min + " Minuten" : (min / 60).toFixed(1).replace(".", ",") + " Stunden"}`; break; } }
+      if (!rain.txt) rain.txt = "Auf der Route bleibt es voraussichtlich trocken";
+    } catch (e) { rain.txt = ""; }
+    if (r === route) { put("routeRain", rain.txt); $("routeRain").style.display = rain.txt ? "" : "none"; }
+  }
+  // ---------- Meine Fahrten (Heatmap): dünne, durchscheinende Linien – wo sie sich überlagern, wird es kräftig ----------
+  let heatLayer = null;
+  function toggleHeat() {
+    if (heatLayer) { heatLayer.remove(); heatLayer = null; $("heatBtn").classList.remove("on"); return 0; }
+    const list = kp.heat();
+    if (!list.length) { kp.toast(kp.stravaOn && !kp.stravaOn() ? "Für „Meine Fahrten“ zuerst Strava im Menü verbinden." : "Noch keine Fahrten aus Strava geladen – das kommt nach der nächsten Fahrt oder beim nächsten Start von selbst."); return 0; }
+    const rnd = L.canvas({ padding: 0.3 }); heatLayer = L.layerGroup().addTo(map);
+    for (const str of list) { const pts = kp.decodePoly(str); if (pts.length > 1) L.polyline(pts, { renderer: rnd, color: "#ff3b30", weight: 3, opacity: 0.28, interactive: false }).addTo(heatLayer); }
+    $("heatBtn").classList.add("on");
+    const fresh = kp.segs().filter((s) => !(s.pr > 0) && !(kp.tries()[s.id] || []).length).length;
+    kp.toast(`${list.length} Fahrten eingeblendet.` + (fresh ? ` ${fresh} geladene${fresh === 1 ? "s Segment hast" : " Segmente hast"} du noch nie probiert.` : ""));
+    return list.length;
+  }
   function setRoute(r) {
     route = r; prog = 0; offCount = 0; spoken = {}; arrivedAt = 0;
+    $("map-view").classList.toggle("routing", !!r);
+    rain = null; $("routeRain").style.display = "none"; loadProfile(); if (r) setTimeout(() => checkRain(0), 800);
     drawRoute();
     const nav = !!route;
     $("searchBox").style.display = nav ? "none" : "flex";
@@ -348,6 +409,9 @@
     }
     const vEta = v > 3 ? 0.5 * v + 0.5 * 6.1 : 6.1, secs = rest / vEta, eta = new Date(Date.now() + secs * 1000);
     $("routeKm").textContent = fmtDist(rest);
+    if (prof) $("rpPos").setAttribute("x1", (prog / route.total * 100).toFixed(1)), $("rpPos").setAttribute("x2", (prog / route.total * 100).toFixed(1));
+    if (rain && Date.now() - rain.at > 15 * 60000) checkRain(v);
+    const wk = (() => { const e = kp.env(); return e.manual || e.auto ? Math.round(e.ws) + "|" + Math.round(e.wd / 10) + "|" + kp.group() : ""; })(); if (wk !== windKey) drawSegments();
     $("routeEta").textContent = `${Math.max(1, Math.round(secs / 60))} min · an ${String(eta.getHours()).padStart(2, "0")}:${String(eta.getMinutes()).padStart(2, "0")}`;
   }
 
@@ -430,5 +494,6 @@
   kp.onSegs(() => { if (!map || segDraw) return; segDraw = setTimeout(() => { segDraw = null; drawSegments(); }, 300); });
   kp.awake.push(() => !!route);
   $("roundBtn").onclick = () => { if (!map) return; showRound(); };
-  window.__nav = { drawSegments, segStyles: () => segStyles, showSeg, showRound, navigateTo, loadGpx, route: () => route, state: () => ({ prog, off, offCount }) };
+  $("heatBtn").onclick = () => { if (map) toggleHeat(); };
+  window.__nav = { toggleHeat, prof: () => prof, rain: () => rain, checkRain, drawSegments, segStyles: () => segStyles, showSeg, showRound, navigateTo, loadGpx, route: () => route, state: () => ({ prog, off, offCount }) };
 })();

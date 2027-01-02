@@ -387,6 +387,8 @@
           idx.list = (Array.isArray(l) ? l : []).filter((a) => /Ride$/.test(a.sport_type || a.type || "") && !/Virtual/.test(a.sport_type || a.type || "") && !a.trainer)
             .map((a) => [a.id, a.start_latlng && a.start_latlng.length ? +a.start_latlng[0].toFixed(3) : null, a.start_latlng && a.start_latlng.length ? +a.start_latlng[1].toFixed(3) : null]);
           idx.pw = (Array.isArray(l) ? l : []).filter((a) => a.device_watts && /Ride$/.test(a.sport_type || a.type || "") && t0 - Date.parse(a.start_date) < PC_DAYS * DAY).map((a) => [a.id, Date.parse(a.start_date)]);
+          // Verläufe der letzten 120 Fahrten draußen: für die Karte „Meine Fahrten“
+          store.set("kp_heat", (Array.isArray(l) ? l : []).filter((a) => /Ride$/.test(a.sport_type || a.type || "") && !a.trainer && a.map && a.map.summary_polyline && a.map.summary_polyline.length < 6000).slice(0, 120).map((a) => a.map.summary_polyline));
           idx.listAt = t0;
         });
         // d) Bestleistungen: je Runde die Leistungsdaten einer Fahrt mit Powermeter auswerten
@@ -672,7 +674,7 @@
     if (!fix) return { segs: [], why: "Noch kein GPS-Signal." };
     const R = (maxKm || 12) * 1000, near = segs.filter((x) => KP.haversine(fix.lat, fix.lon, x.lat[0], x.lon[0]) < R);
     if (!near.length) return { segs: [], why: segs.length ? `Im Umkreis von ${maxKm || 12} km ist kein geladenes Segment.` : "Noch keine Segmente geladen – Strava verbinden, dann kommen sie von selbst." };
-    const cand = near.map((x) => ({ seg: x, b: segBrief(x) })).filter((x) => x.b.pct <= 100).sort((a, b) => a.b.pct - b.b.pct).slice(0, 3);
+    const cand = near.map((x) => ({ seg: x, b: segBrief(x), fav: fav.includes(x.id) })).filter((x) => x.b.pct <= 100 && !(x.seg.pr > 0 && x.seg.pr <= x.seg.kom)).sort((a, b) => (b.fav - a.fav) || a.b.pct - b.b.pct).slice(0, 3);       // gemerkte zuerst, eigene KOMs bleiben draußen
     if (!cand.length) return { segs: [], why: `Von ${near.length} Segmenten in der Nähe ist beim heutigen Wind keines machbar.` };
     // Reihenfolge: immer das Segment, dessen Start dem letzten Punkt am nächsten liegt
     const order = []; let at = { lat: fix.lat, lon: fix.lon }; const left = cand.slice();
@@ -1389,6 +1391,6 @@
   function pulse(el) { if (!el) return; el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop"); }
   const setGroup = (on) => { store.set("kp_grp", on ? dayNow() : ""); for (const x of segs) { x._info = x._deep = x._brief = null; } replan(); $("grp").checked = group(); renderKomCan(); if (window.__nav && window.__nav.drawSegments) window.__nav.drawSegments(); };
   $("grp").checked = group(); $("grp").onchange = () => setGroup($("grp").checked);
-  window.__kp = { group, setGroup, segTactic, traces: () => traces, saveTrace, bestTrace, pwHist, segDeep, reserve, cpModel, checkUpdate, curve2, tryInfo, addTry, komCan, renderKomCan, tries: () => tries, fav: () => fav, rideSummary, said, backupData, restore, bestDays, komRound, stravaGet, pulse, bleWhy, indoor: () => indoor, setIndoor, feedPower, onPower, powerCap, powerCurve, bestPowers, segBrief, awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
+  window.__kp = { heat: () => store.get("kp_heat", []), decodePoly, withElevation, env, segInfo, rider, group, setGroup, segTactic, traces: () => traces, saveTrace, bestTrace, pwHist, segDeep, reserve, cpModel, checkUpdate, curve2, tryInfo, addTry, komCan, renderKomCan, tries: () => tries, fav: () => fav, rideSummary, said, backupData, restore, bestDays, komRound, stravaGet, pulse, bleWhy, indoor: () => indoor, setIndoor, feedPower, onPower, powerCap, powerCurve, bestPowers, segBrief, awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
     power: () => live(blePower, bleAt, nowFn()), store, show };
 })();

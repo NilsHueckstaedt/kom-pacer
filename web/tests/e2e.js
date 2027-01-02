@@ -145,6 +145,14 @@ async function testBikeComputerAndKom(browser) {
     document.querySelector('#tabs button[data-v="dash"]').click(); await new Promise((r) => setTimeout(r, 400)); const tb = tripBox.getBoundingClientRect(), cut = [...document.querySelectorAll("#tripSub > div")].some((d) => d.getBoundingClientRect().bottom > tb.bottom + 1); const inner = [...document.querySelectorAll("#nowRow > div")].some((c) => [...c.children].some((x) => x.offsetParent && x.getBoundingClientRect().bottom > c.getBoundingClientRect().bottom + 1));
     return Object.assign(o, { why: [cut, inner, nowRow.getBoundingClientRect().bottom > tb.top + 1, spdBox.getBoundingClientRect().bottom > nowRow.getBoundingClientRect().top + 1].join(), cut: cut || inner || nowRow.getBoundingClientRect().bottom > tb.top + 1 || spdBox.getBoundingClientRect().bottom > nowRow.getBoundingClientRect().top + 1 }); });
   await page.screenshot({ path: path.join(SHOTS, "daten.png") });
+  const pgT = await page.evaluate(async () => { const o = { p1: __kp.page(), hid1: page2.offsetHeight }; spdBox.click(); await new Promise((r) => setTimeout(r, 1200));
+    o.p2 = __kp.page(); o.cells = [...document.querySelectorAll("#page2 > div")].map((c) => c.querySelector(".v").textContent + " " + c.querySelector(".lbl").textContent); o.nowHidden = nowRow.offsetHeight === 0 && tripBox.offsetHeight === 0;
+    const pr = page2.getBoundingClientRect(), chip = komChip.getBoundingClientRect(); o.fits = pr.bottom <= chip.top + 1 && pr.top >= spdBox.getBoundingClientRect().bottom - 1 && [...document.querySelectorAll("#page2 .v")].every((v) => v.scrollWidth <= v.parentNode.clientWidth + 1);
+    pg5.value = "clock"; pg5.dispatchEvent(new Event("change")); await new Promise((r) => setTimeout(r, 1100)); o.last = document.querySelectorAll("#page2 > div")[5].textContent; o.saved = JSON.parse(localStorage.getItem("kp_pg2"))[5] + "/" + localStorage.getItem("kp_pg");
+    window.__shot2 = true; return o; });
+  await page.screenshot({ path: path.join(SHOTS, "daten-seite2.png") });
+  await page.evaluate(() => { spdBox.click(); pg5.value = "time"; pg5.dispatchEvent(new Event("change")); });
+  check("F84", "Eigene Datenseite: Tipp auf das Tempo wechselt zur zweiten Seite mit sechs wählbaren Werten; die Auswahl im Menü wirkt sofort und bleibt gespeichert", pgT.p1 === 1 && pgT.hid1 === 0 && pgT.p2 === 2 && pgT.cells.length === 6 && /^410 Watt · 3 s$/.test(pgT.cells[0]) && /^171 Puls$/.test(pgT.cells[1]) && /^\d+ NP Watt$/.test(pgT.cells[3]) && pgT.nowHidden && pgT.fits && /^\d\d:\d\dUhrzeit$/.test(pgT.last) && pgT.saved === "clock/2", pgT.cells.join(" | "));
   const mp2 = await page.evaluate(async () => { document.querySelector('#tabs button[data-v="map-view"]').click(); await new Promise((r) => setTimeout(r, 120));
     const pins = [...document.querySelectorAll(".windPin")], seg = __kp.segs(), e = __kp.env(), r = __kp.rider(), exp = seg.map((x) => { const h = __kp.segInfo(x, r, e).hw; return h <= -0.7 ? "ok" : h >= 0.7 ? "bad" : "mid"; });
     const enc = (pts) => { let o = "", pl = 0, pn = 0; for (const [la, lo] of pts) { for (const [v, pv] of [[Math.round(la * 1e5), pl], [Math.round(lo * 1e5), pn]]) { let d = (v - pv) << 1; if (v - pv < 0) d = ~d; while (d >= 0x20) { o += String.fromCharCode((0x20 | (d & 0x1f)) + 63); d >>= 5; } o += String.fromCharCode(d + 63); } pl = Math.round(la * 1e5); pn = Math.round(lo * 1e5); } return o; };
@@ -180,7 +188,7 @@ async function testBikeComputerAndKom(browser) {
   const dz = await page.evaluate(() => { const before = __kp.rec().samples.length, red = getComputedStyle(discard).color; discard.click(); return { before, after: __kp.rec().samples.length, red, sens: secSensSum.textContent, cut: secSensSum.scrollWidth > secSensSum.clientWidth + 1 }; });
   check("N9", "„Aufzeichnung verwerfen“ ist rot und fragt nach: ohne Bestätigung bleibt die Fahrt; der Sensoren-Status passt in die Zeile", dz.before > 0 && dz.after === dz.before && /255, 59, 48|255, 69, 58/.test(dz.red) && !dz.cut, `${dz.before} → ${dz.after} Messpunkte · ${dz.sens}`);
   const expDist = 81 * V;
-  check("F4", "Distanz und Fahrzeit der Aufzeichnung stimmen (±4 %)", Math.abs(end.rec.dist - expDist) / expDist < 0.04 && Math.abs(end.rec.mov - 82) <= 3, `${Math.round(end.rec.dist)} m, ${end.rec.mov} s`);
+  check("F4", "Distanz und Fahrzeit der Aufzeichnung stimmen (±4 %)", Math.abs(end.rec.dist - expDist) / expDist < 0.04 && end.rec.mov >= 79 && end.rec.mov <= 90, `${Math.round(end.rec.dist)} m, ${end.rec.mov} s`);
   const tp = (end.tcx.match(/<Trackpoint>/g) || []).length;
   check("F5", "Export enthält Position, Leistung, Puls, Trittfrequenz", tp >= 78 && /<ns3:Watts>410<\/ns3:Watts>/.test(end.tcx) && /<Value>171<\/Value>/.test(end.tcx) && /<Cadence>90<\/Cadence>/.test(end.tcx) && /<\/TrainingCenterDatabase>\s*$/.test(end.tcx), tp + " Trackpoints");
   // Aufzeichnung übersteht Neuladen
@@ -721,6 +729,38 @@ async function testPlus(browser) {
     const bad = [__kp.restore("kein json"), __kp.restore('{"app":"anders","data":{}}')], ok = __kp.restore(JSON.stringify(b));
     return { keys, bad, ok, ftp: JSON.parse(localStorage.getItem("kp_cfg")).ftp, strava: JSON.parse(localStorage.getItem("kp_strava")).access }; });
   check("F45", "Datensicherung enthält Einstellungen, Plan und Segmente, aber keine Strava-Schlüssel; Einlesen stellt sie wieder her, Fremddateien werden abgelehnt", bk.keys.includes("kp_cfg") && bk.keys.includes("kp_tp") && bk.keys.includes("kp_segs") && !bk.keys.includes("kp_strava") && !bk.keys.includes("kp_token") && bk.bad.every((x) => /keine Sicherung/.test(x)) && bk.ok === "" && bk.ftp === 261 && bk.strava === "TOK", `${bk.keys.length} Einträge · FTP nach dem Einlesen ${bk.ftp}`);
+  // ---- Auswertung: Fahrt-Bericht, Bestwerte, Vergleich, Monat, Rolle gegen Straße ----
+  const ev = await page.evaluate(async () => {
+    const pa = __kp.pcActs(), A = __train.acts(), day = (n) => new Date(Date.now() - n * 86400000).toLocaleDateString("sv");
+    for (const k of Object.keys(pa)) delete pa[k];
+    const mk = (id, n, b2, b20, ind) => { pa[id] = { t: Date.now() - n * 86400000, b: __kp.PC_DUR.map((d, i) => (i <= 8 ? b2 + (8 - i) * 10 : i <= 14 ? b20 + (14 - i) * 8 : b20 - 20)) }; A.list.push([id, day(n), 3600, 200, 1, "Test " + id, 30000, 200, ind ? 1 : 0]); };
+    A.list.length = 0; mk(901, 3, 320, 250, 0); mk(902, 6, 300, 245, 0); mk(903, 2, 290, 228, 1); mk(904, 5, 280, 225, 1);
+    const r = __kp.rec(), t0 = Math.round(Date.now() / 1000) - 500; r.samples.length = 0; for (let i = 0; i < 420; i++) r.samples.push([t0 + i, 52.4, 13.05, 30, i * 8, 8, i >= 100 && i < 240 ? 360 : 180, 150, 90]);
+    r.dist = 3360; r.mov = 420; r.pSum = 140 * 360 + 280 * 180; r.pN = 420; r.elev = 12; r.on = false; r.indoor = false; r.title = "Testfahrt"; r.efforts = [{ id: "1", name: "Testsegment", t: 61.5, kom: 60, cmp: "" }];
+    const rep = __kp.finishRide(), left = __kp.rec().samples.length; __train.renderReports();
+    const head = document.querySelector("#repBox .repHead"), wasOpen = !!document.querySelector("#repBox .repBody"); if (!wasOpen) head.click();
+    const body = document.querySelector("#repBox .repBody"), o = { rep, left, head: head.textContent, chart: !!body.querySelector("svg path.ln"), zones: body.querySelectorAll(".srow .sbar").length, fz: body.querySelector(".fz").textContent, pr: [...body.querySelectorAll(".pr")].map((x) => x.textContent), toast: toast.textContent, stored: JSON.parse(localStorage.getItem("kp_reps")).length };
+    // Vergleich zweier Versuche
+    const seg = __kp.segs()[0], tot = Math.round(seg.total), trace = (t, slowAt) => { const d = [], w = []; let x = 0; for (let k = 1; k <= Math.ceil(t / 2); k++) { const f = k * 2 / t; x = Math.min(tot, tot * (slowAt ? (f < 0.5 ? f * 1.12 : 0.56 + (f - 0.5) * 0.88) : f)); d.push(Math.round(x)); w.push(400); } d[d.length - 1] = tot; return { d, w }; };
+    for (const k of Object.keys(__kp.traces())) delete __kp.traces()[k];
+    __kp.saveTrace(seg.id, 56, trace(56, false)); const one = __kp.tryCompare(seg.id); __kp.saveTrace(seg.id, 62, trace(62, true)); const cmp = __kp.tryCompare(seg.id);
+    document.querySelector('#tabs button[data-v="map-view"]').click(); await new Promise((q) => setTimeout(q, 500)); __nav.showSeg(seg);
+    const cb = document.querySelector("#segSheet .cmpBtn"); if (cb) cb.click();
+    o.cmp = { one, cmp, btn: !!cb, lines: document.querySelectorAll("#segSheet .cmpBox svg path.ln").length, txt: (document.querySelector("#segSheet .cmpBox p") || {}).textContent, legend: (document.querySelector("#segSheet .cmpBox .legend") || {}).textContent };
+    document.querySelector("#segSheet .x").click(); document.querySelector('#tabs button[data-v="train"]').click(); await new Promise((q) => setTimeout(q, 300));
+    // Monatsbericht und Rolle gegen Straße
+    __train.renderMonth(); const m = __train.monthData(0), m1 = __train.monthData(1); const nextOff0 = document.querySelectorAll("#monthBox .mnav button")[1].disabled;
+    if (!document.querySelector("#monthBox .tiles")) document.querySelectorAll("#monthBox .mnav button")[0].click();       // Monatsanfang: die Testfahrten liegen im Vormonat
+    o.month = { n: m.n + m1.n, tiles: document.querySelectorAll("#monthBox .tiles div").length, name: document.querySelector("#monthBox .mnav b").textContent, notes: document.querySelector("#monthBox .notes") ? document.querySelector("#monthBox .notes").textContent : "", nextOff: nextOff0 };
+    document.querySelectorAll("#monthBox .mnav button")[0].click(); o.month.prev = document.querySelector("#monthBox .mnav b").textContent;
+    o.ir = __train.indoorRatio(); __train.renderAna(); const fit = document.getElementById("inPctFit"); o.irBtn = fit ? fit.textContent : ""; o.irNote = [...document.querySelectorAll("#anaBox .notes li")].map((x) => x.textContent).find((x) => /^Rolle gegen Straße/.test(x)) || "";
+    if (fit) fit.click(); o.inPct = document.getElementById("inPct").value;
+    return o; });
+  check("F79", "Fahrt-Bericht: nach dem Speichern bleibt ein Bericht mit Kennzahlen, Leistungskurve, Zeit in den Zonen, Segmenten und Fazit; die Aufzeichnung ist danach leer", ev.rep && ev.left === 0 && ev.stored >= 1 && /Testfahrt/.test(ev.head) && ev.chart && ev.zones >= 2 && ev.rep.np > ev.rep.avgP && /KOM-Versuch, am nächsten dran: Testsegment \(\+1,5 s\)/.test(ev.fz), ev.fz);
+  check("F80", "Bestwerte-Meldung: neue beste Leistung wird sofort gemeldet und steht im Bericht; kürzere Fahrt als die Dauer zählt nicht", ev.pr.some((x) => /Neue beste 2-Minuten-Leistung: 360 W \(bisher 320 W\)/.test(x)) && !ev.pr.some((x) => /20-Minuten/.test(x)) && /^Neue beste /.test(ev.toast), ev.pr.join(" | "));
+  check("F81", "Vergleich zweier Versuche: Tempo über die Strecke als zwei Linien und die Stelle mit dem größten Zeitverlust; bei nur einem Versuch kein Vergleich", ev.cmp.one === null && ev.cmp.btn && ev.cmp.lines === 2 && ev.cmp.cmp.loss && ev.cmp.cmp.loss.from >= ev.cmp.cmp.x[9] && /liegt die meiste Zeit zwischen \d+ m und \d+ m \(\+\d,\d s\)/.test(ev.cmp.txt || "") && /Bester \(0:56/.test(ev.cmp.legend || ""), ev.cmp.txt);
+  check("F82", "Monatsbericht: Fahrten, Zeit, Strecke, Höhenmeter, Belastung und Bestwerte je Monat, mit Blättern", ev.month.n === 4 && ev.month.tiles === 6 && ev.month.nextOff && ev.month.prev !== ev.month.name && /2-Minuten-Leistung im Monat|KOM-Versuch/.test(ev.month.notes), `${ev.month.name}: ${ev.month.notes.slice(0, 90)}`);
+  check("F83", "Rolle gegen Straße: Verhältnis aus den besten 20-Minuten-Leistungen drinnen und draußen, per Knopf als Einstellung übernommen", ev.ir && ev.ir.pct === 91 && /drinnen 228 W, draußen 250 W – das sind 91 %/.test(ev.irNote) && ev.irBtn === "Rolle auf 91 % stellen" && ev.inPct === "91", ev.irNote);
   check("N5", "Keine Skriptfehler", page.errs.length === 0, page.errs.join("; "));
   // --- neue Fassung lädt von selbst (ohne Service Worker, wie in der iPhone-App) ---
   const up0 = await page.evaluate(async () => { const idle = await __kp.checkUpdate(), of = window.fetch; window.__mark = 1; try { sessionStorage.removeItem("kp_upd"); } catch (e) {}

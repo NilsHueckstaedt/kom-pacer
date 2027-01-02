@@ -1108,7 +1108,7 @@
   }
   async function exportRide() {
     if (!rec.samples.length) { $("recInfo").textContent = "Keine Aufzeichnung vorhanden."; return; }
-    store.set("kp_rec", rec);
+    store.set("kp_rec", rec); makeReport();
     const name = "fahrt-" + new Date(rec.samples[0][0] * 1000).toISOString().slice(0, 16).replace(/[:T]/g, "-") + ".tcx";
     const file = new File([tcx()], name, { type: "application/vnd.garmin.tcx+xml" });
     try {
@@ -1148,6 +1148,43 @@
     if (err) { $("backupInfo").textContent = err; $("backupInfo").className = "hint bad"; return; }
     location.reload();
   };
+  // ---------- Fahrt-Bericht: bleibt nach dem Hochladen erhalten (die letzten 30) ----------
+  let reps = store.get("kp_reps", []);
+  const PR_AT = [[0, "5-Sekunden"], [6, "1-Minuten"], [8, "2-Minuten"], [10, "5-Minuten"], [14, "20-Minuten"]];
+  function makeReport() {
+    const X = rec.samples, n = X.length; if (n < 120) return null;
+    const w = X.map((x) => x[6] || 0), has = rec.pN > 0, ftp = +cfg.ftp || 250, b = has ? bestPowers(X.map((x, i) => i), w) : [];
+    let q = 0, s4 = 0, n4 = 0, hs = 0, hn = 0, hMax = 0; const win = [], z = [0, 0, 0, 0, 0, 0], ZB = [0.56, 0.76, 0.91, 1.06, 1.21, 99];
+    for (const x of X) { const v = x[6] || 0; win.push(v); q += v; if (win.length > 30) q -= win.shift(); if (win.length === 30) { s4 += Math.pow(q / 30, 4); n4++; } if (x[7]) { hs += x[7]; hn++; if (x[7] > hMax) hMax = x[7]; } if (has) z[ZB.findIndex((t) => v / ftp < t)]++; }
+    const dec = (k) => { const o = [], st = n / 90; for (let i = 0; i < 90; i++) { let a = 0, c = 0; for (let j = Math.floor(i * st); j < Math.max(Math.floor(i * st) + 1, Math.floor((i + 1) * st)) && j < n; j++) { if (X[j][k]) { a += X[j][k]; c++; } } o.push(c ? Math.round(a / c) : 0); } return o; };
+    const avgP = has ? Math.round(rec.pSum / rec.pN) : null, np = has && n4 ? Math.round(Math.pow(s4 / n4, 0.25)) : null, prs = [];
+    // Bestwerte: nur mit Powermeter und wenn es schon Vergleichsfahrten gibt
+    const old = powerCurve(); let raw = PC_DUR.map(() => 0); for (const id in pc.acts) (pc.acts[id].b || []).forEach((v, i) => { if (v > raw[i]) raw[i] = v; });
+    if (has && old.n >= 3) for (const [i, name] of PR_AT) if (b[i] > raw[i] && raw[i] > 0) prs.push(`Neue beste ${name}-Leistung: ${b[i]} W (bisher ${raw[i]} W)`);
+    if (has) { pc.acts["r" + X[0][0]] = { t: Date.now(), b }; store.set("kp_pc", pc); }
+    const iF = np ? np / ftp : null, over = Math.round((z[3] + z[4] + z[5]) / 60), ef = rec.efforts || [];
+    let fz = iF == null ? "Fahrt ohne Leistungsmessung." : iF < 0.6 ? "Lockere Fahrt zur Erholung." : iF < 0.75 ? "Ruhige Grundlagenfahrt." : iF < 0.88 ? "Zügige Ausdauerfahrt." : iF < 1 ? "Harte Einheit nahe der Schwelle." : "Sehr harte Einheit.";
+    if (over >= 2) fz += ` ${over} Minuten an oder über der Schwelle.`;
+    if (ef.length) { const bst = ef.reduce((a, c) => (c.t - c.kom < a.t - a.kom ? c : a)), d = bst.t - bst.kom; fz += ` ${ef.length} KOM-Versuch${ef.length === 1 ? "" : "e"}, am nächsten dran: ${bst.name} (${d < 0 ? "−" : "+"}${Math.abs(d).toFixed(1).replace(".", ",")} s).`; }
+    if (prs.length) fz += ` ${prs.length === 1 ? "Ein neuer Bestwert" : prs.length + " neue Bestwerte"}.`;
+    const r = { at: X[0][0] * 1000, title: rec.title || (rec.indoor ? "Rolle" : "Fahrt"), indoor: !!rec.indoor, km: +(rec.dist / 1000).toFixed(1), mov: Math.round(rec.mov), avg: rec.mov > 5 ? +(rec.dist / rec.mov * 3.6).toFixed(1) : null, avgP, np, kj: avgP ? Math.round(avgP * rec.mov / 1000) : null,
+      avgH: hn ? Math.round(hs / hn) : null, hMax: hMax || null, elev: rec.indoor ? null : Math.round(rec.elev), z: has ? z : null, pw: has ? dec(6) : null, hr: hn ? dec(7) : null, b: has ? PR_AT.map(([i]) => b[i]) : null, efforts: ef.slice(0, 10), prs, fz };
+    reps = reps.filter((x) => x.at !== r.at); reps.unshift(r); reps = reps.slice(0, 30); store.set("kp_reps", reps);
+    if (window.__train && window.__train.renderReports) window.__train.renderReports();
+    return r;
+  }
+  function finishRide() { const r = makeReport(); discardRide(); if (r && r.prs.length) toast(r.prs[0] + "."); return r; }
+  // Vergleich zweier Versuche: bester gegen den neuesten anderen; Tempo über die Strecke und die Stelle mit dem größten Zeitverlust
+  function tryCompare(id) {
+    const a = traces[id]; if (!a || a.length < 2) return null;
+    const best = bestTrace(id), other = a.filter((x) => x !== best).pop(), tot = Math.min(best.d[best.d.length - 1], other.d[other.d.length - 1]), N = 21, x = [], o = { n: N, x, best: { day: best.day, t: best.t, v: [] }, other: { day: other.day, t: other.t, v: [] }, loss: null };
+    let pb = 0, po = 0, worst = 0;
+    for (let k = 0; k < N; k++) { const d = tot * k / (N - 1), tb = trT(best, d), to = trT(other, d); x.push(Math.round(d));
+      if (k) { const L = tot / (N - 1); o.best.v.push(+(L / Math.max(0.2, tb - pb) * 3.6).toFixed(1)); o.other.v.push(+(L / Math.max(0.2, to - po) * 3.6).toFixed(1)); const df = (to - po) - (tb - pb); if (df > worst) { worst = df; o.loss = { from: x[k - 1], to: x[k], s: +df.toFixed(1) }; } }
+      pb = tb; po = to; }
+    o.best.v.unshift(o.best.v[0]); o.other.v.unshift(o.other.v[0]);
+    return o;
+  }
   function discardRide() {
     rec = { on: false, start: 0, samples: [], dist: 0, mov: 0, elev: 0, pSum: 0, pN: 0 };
     altS = altRef = recLast = null;
@@ -1156,6 +1193,36 @@
   }
 
   // ---------- Fahrradcomputer-Anzeige ----------
+  // ---------- Eigene Datenseite: zweite Seite im Daten-Reiter mit sechs frei wählbaren Werten (Tipp auf das Tempo wechselt) ----------
+  const PGF = { pow: "Watt", pow3: "Watt · 3 s", hr: "Puls", cad: "Trittfrequenz", dist: "Distanz km", time: "Fahrzeit", avg: "Ø km/h", avgp: "Ø Watt", np: "NP Watt", kj: "Arbeit kJ", elev: "Höhenmeter", avgh: "Ø Puls", res: "Reserve %", wkg: "Watt je kg", clock: "Uhrzeit", none: "leer" };
+  let pg2 = store.get("kp_pg2", ["pow3", "hr", "cad", "np", "res", "time"]), dPage = store.get("kp_pg", 1);
+  if (!Array.isArray(pg2) || pg2.length !== 6) pg2 = ["pow3", "hr", "cad", "np", "res", "time"];
+  function setPage(n) {
+    dPage = n === 2 ? 2 : 1; store.set("kp_pg", dPage); $("dash").classList.toggle("p2", dPage === 2);
+    $("pgDots").children[0].className = dPage === 1 ? "on" : ""; $("pgDots").children[1].className = dPage === 2 ? "on" : "";
+    $("spdBox").setAttribute("aria-label", `Datenseite ${dPage} von 2 – tippen zum Wechseln`);
+    const g = $("page2"); g.textContent = "";
+    pg2.forEach((k, i) => { const c = document.createElement("div"); c.className = "card" + (k === "none" ? " empty" : ""); const v = document.createElement("div"); v.className = "v"; v.id = "p2v" + i; v.textContent = "–"; const l = document.createElement("div"); l.className = "lbl"; l.textContent = k === "none" ? "" : PGF[k] || ""; c.append(v, l); g.append(c); });
+  }
+  function fieldVal(k, p, h, c) {
+    const n = pwHist.length;
+    switch (k) {
+      case "pow": return p == null ? "–" : String(Math.round(p));
+      case "pow3": return p == null || !n ? "–" : String(Math.round(pwHist.slice(-3).reduce((a, b) => a + b, 0) / Math.min(3, n)));
+      case "hr": return h == null ? "–" : String(Math.round(h));
+      case "cad": return c == null ? "–" : String(Math.round(c));
+      case "dist": return (rec.dist / 1000).toFixed(2);
+      case "time": return hms(rec.mov);
+      case "avg": return rec.mov > 5 ? ((rec.dist / rec.mov) * 3.6).toFixed(1) : "–";
+      case "avgp": return rec.pN ? String(Math.round(rec.pSum / rec.pN)) : "–";
+      case "np": return $("dNp").textContent; case "kj": return $("dKj").textContent; case "avgh": return $("dAvgH").textContent;
+      case "elev": return String(Math.round(rec.elev));
+      case "res": { const r = p != null ? reserve() : null; return r ? String(r.pct) : "–"; }
+      case "wkg": return p == null || !+cfg.weight ? "–" : (p / +cfg.weight).toFixed(1).replace(".", ",");
+      case "clock": return $("clock").textContent;
+      default: return "";
+    }
+  }
   function renderDash(now, fresh) {
     const rn = Date.now(), d = new Date();
     put("clock", String(String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0")));
@@ -1189,6 +1256,7 @@
       put("dKj", rec.pN ? String(Math.round(rec.pSum / rec.pN * rec.mov / 1000)) : "–");
       put("dAvgH", hn ? String(Math.round(hs / hn)) : "–");
     }
+    if (dPage === 2) pg2.forEach((k, i) => put("p2v" + i, fieldVal(k, p, h, c)));
     // Leistungsverlauf der letzten 5 Minuten: alle 5 s neu gezeichnet
     const sp = $("pwSpark"); sp.style.display = pwHist.length >= 10 ? "" : "none";
     if (pwHist.length >= 10 && (renderDash.sp || 0) + 5000 <= Date.now()) {
@@ -1389,8 +1457,12 @@
   }, { passive: true });
   // Kurze Betonung, wenn sich etwas Wichtiges ändert (Zielwert, Modus) – läuft als CSS-Animation, kostet keinen Dauerstrom
   function pulse(el) { if (!el) return; el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop"); }
+  $("spdBox").onclick = () => setPage(dPage === 1 ? 2 : 1);
+  [0, 1, 2, 3, 4, 5].forEach((i) => { const sel = $("pg" + i); for (const k in PGF) { const o = document.createElement("option"); o.value = k; o.textContent = PGF[k]; sel.append(o); } sel.value = pg2[i];
+    sel.onchange = () => { pg2[i] = sel.value; store.set("kp_pg2", pg2); setPage(dPage); }; });
+  setPage(dPage);
   const setGroup = (on) => { store.set("kp_grp", on ? dayNow() : ""); for (const x of segs) { x._info = x._deep = x._brief = null; } replan(); $("grp").checked = group(); renderKomCan(); if (window.__nav && window.__nav.drawSegments) window.__nav.drawSegments(); };
   $("grp").checked = group(); $("grp").onchange = () => setGroup($("grp").checked);
-  window.__kp = { heat: () => store.get("kp_heat", []), decodePoly, withElevation, env, segInfo, rider, group, setGroup, segTactic, traces: () => traces, saveTrace, bestTrace, pwHist, segDeep, reserve, cpModel, checkUpdate, curve2, tryInfo, addTry, komCan, renderKomCan, tries: () => tries, fav: () => fav, rideSummary, said, backupData, restore, bestDays, komRound, stravaGet, pulse, bleWhy, indoor: () => indoor, setIndoor, feedPower, onPower, powerCap, powerCurve, bestPowers, segBrief, awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
+  window.__kp = { setPage, page: () => dPage, pg2: () => pg2, reps: () => reps, makeReport, finishRide, tryCompare, pcActs: () => pc.acts, PC_DUR, heat: () => store.get("kp_heat", []), decodePoly, withElevation, env, segInfo, rider, group, setGroup, segTactic, traces: () => traces, saveTrace, bestTrace, pwHist, segDeep, reserve, cpModel, checkUpdate, curve2, tryInfo, addTry, komCan, renderKomCan, tries: () => tries, fav: () => fav, rideSummary, said, backupData, restore, bestDays, komRound, stravaGet, pulse, bleWhy, indoor: () => indoor, setIndoor, feedPower, onPower, powerCap, powerCurve, bestPowers, segBrief, awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
     power: () => live(blePower, bleAt, nowFn()), store, show };
 })();

@@ -88,7 +88,7 @@
       st.pending = false;
       st.last = { at: Date.now(), id: j.activity_id || null, km: +(rec.dist / 1000).toFixed(1) };
       save();
-      if (j.activity_id || dup) { kp.discardRide(); status(dup ? "Diese Fahrt ist schon bei Strava." : `Fahrt ist bei Strava (${st.last.km} km).`, "ok"); }
+      if (j.activity_id || dup) { const rp = kp.finishRide(), pr = rp && rp.prs.length ? " " + rp.prs[0] + "." : ""; status((dup ? "Diese Fahrt ist schon bei Strava." : `Fahrt ist bei Strava (${st.last.km} km).`) + pr + (rp ? " Der Bericht steht im Training unter „Letzte Fahrten“." : ""), "ok"); }
       else status("Hochgeladen – Strava verarbeitet die Fahrt noch.", "ok");
     } catch (e) {
       // Kein Netz o. Ä.: Aufzeichnung bleibt erhalten, später erneut versuchen

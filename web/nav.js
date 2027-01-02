@@ -77,6 +77,18 @@
     el("div", "row", `${b.len} · ${b.grade} · KOM ${b.kom}`);
     const ti = kp.tryInfo(seg.id); if (ti) el("div", "tries", ti.text);
     const deep = kp.segDeep(seg).lines; if (deep.length) el("div", "deep", deep.join(" "));
+    // Vergleich: bester Versuch gegen den neuesten anderen – Tempo über die Strecke und wo die Zeit liegt
+    const cmp = kp.tryCompare(seg.id);
+    if (cmp && window.__train && window.__train.lineChart) {
+      const bt = el("button", "cmpBtn", "Versuche vergleichen"), f = (t) => Math.floor(t / 60) + ":" + String(Math.round(t % 60)).padStart(2, "0"), dm = (d) => d.slice(8) + "." + d.slice(5, 7) + ".";
+      bt.onclick = () => { const old = box.querySelector(".cmpBox"); if (old) { old.remove(); bt.textContent = "Versuche vergleichen"; return; } bt.textContent = "Vergleich ausblenden";
+        const all = cmp.best.v.concat(cmp.other.v), lo = Math.floor(Math.min(...all) / 5) * 5, hi = Math.ceil(Math.max(...all) / 5) * 5 + (Math.ceil(Math.max(...all) / 5) * 5 === lo ? 5 : 0), w = document.createElement("div"); w.className = "cmpBox";
+        const p = document.createElement("p"); p.textContent = cmp.loss && cmp.loss.s >= 0.3 ? `Gegenüber deinem besten Versuch liegt die meiste Zeit zwischen ${cmp.loss.from} m und ${cmp.loss.to} m (+${String(cmp.loss.s).replace(".", ",")} s).` : "Beide Versuche verlaufen fast gleich."; w.append(p);
+        w.append(window.__train.lineChart({ n: cmp.n, min: lo, max: hi, grid: [lo, Math.round((lo + hi) / 2), hi], ticks: [[0, "0 m"], [Math.round((cmp.n - 1) / 2), cmp.x[Math.round((cmp.n - 1) / 2)] + " m"], [cmp.n - 1, cmp.x[cmp.n - 1] + " m"]], h: 150, right: 70,
+          series: [{ name: `Bester (${f(cmp.best.t)}, ${dm(cmp.best.day)})`, c: "s1", v: cmp.best.v, end: f(cmp.best.t) }, { name: `${dm(cmp.other.day)} (${f(cmp.other.t)})`, c: "s2", v: cmp.other.v, end: f(cmp.other.t) }],
+          aria: `Tempo über die Strecke: bester Versuch ${f(cmp.best.t)} gegen ${f(cmp.other.t)}`, idle: "Tempo in km/h über die Strecke. Tippe auf die Kurve.", tip: (i) => [cmp.x[i] + " m", `${String(cmp.best.v[i]).replace(".", ",")} gegen ${String(cmp.other.v[i]).replace(".", ",")} km/h`] }));
+        bt.after(w); };
+    }
     el("div", "deep tac", kp.segTactic(seg) + (kp.group() ? " Gerechnet mit Windschatten in der Gruppe." : ""));
     const g = el("div", "grid", "");
     for (const [v, l] of [[b.kmh, "Ø km/h nötig"], [b.need, "Ø Watt nötig"], [b.cap, "dein Maximum"]]) { const c = document.createElement("div"), n = document.createElement("b"), t = document.createElement("span"); n.textContent = v; t.textContent = l; c.append(n, t); g.append(c); }

@@ -114,7 +114,13 @@
   #sens { display:flex; align-items:center; gap:5px; }
   #sens i { width:9px; height:9px; border-radius:50%; background:var(--line); margin-left:8px; }
   #sens i.on { background:var(--grn); }
-  #spdBox { text-align:center; padding:6px 0 8px; }
+  #spdBox { text-align:center; padding:6px 0 8px; position:relative; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+  #pgDots { position:absolute; right:12px; top:10px; display:flex; gap:6px; } #pgDots i { width:7px; height:7px; border-radius:50%; background:var(--line); } #pgDots i.on { background:var(--fg); }
+  #page2 { display:none; flex:5.3 1 0; min-height:0; grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr 1fr; gap:10px; }
+  #dash.p2 #page2 { display:grid; } #dash.p2 #nowRow, #dash.p2 #tripBox { display:none; }
+  #page2 > div { display:flex; flex-direction:column; justify-content:center; align-items:center; min-height:0; padding:2px; } #page2 > div.empty { visibility:hidden; }
+  #page2 .v { font-size:min(15vw, 8.4vh); font-weight:600; letter-spacing:-.03em; font-variant-numeric:tabular-nums; line-height:1.05; white-space:nowrap; } #page2 .lbl { font-size:13px; color:var(--dim); margin-top:2px; }
+  #pgGrid { display:grid; grid-template-columns:1fr 1fr; gap:10px 12px; } #pgGrid label { font-size:13px; color:var(--dim); } #pgGrid select { margin-top:4px; }
   #spd { font-size:min(24vw, 11.5vh); font-weight:700; line-height:.95; font-variant-numeric:tabular-nums; letter-spacing:-.03em; }
   #dash .v small { font-size:.36em; font-weight:600; color:var(--dim); margin-left:3px; letter-spacing:0; }
   #nowRow { flex:1.7 1 0; min-height:0; display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; }
@@ -496,6 +502,18 @@
   #anaBox > .hint { margin:8px 0 0; padding:0; }
   #anaBox h4 { margin:22px 0 10px; font-size:17px; font-weight:600; } #anaBox h4:first-child, #anaBox .notes + h4 { margin-top:6px; }
   #anaBox .notes { margin:0 0 6px; padding:0 0 0 18px; font-size:15px; line-height:1.4; } #anaBox .notes li { margin:0 0 8px; }
+  #repBox .rep + .rep { border-top:.5px solid var(--line); } .repHead { display:flex; align-items:center; gap:10px; width:100%; min-height:52px; padding:8px 0; border:0; background:none; color:var(--fg); font:inherit; text-align:left; }
+  .repHead .n { flex:1; min-width:0; } .repHead b { display:block; font-size:16px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .repHead small { display:block; font-size:13px; color:var(--dim); }
+  .repHead i { font-style:normal; font-size:22px; color:var(--dim); transition:transform .2s; } .rep.open .repHead i { transform:rotate(90deg); }
+  .repBody { padding:2px 0 14px; } .repBody .fz { margin:2px 0 12px; font-size:15px; line-height:1.4; } .repBody .pr { margin:0 0 8px; font-size:15px; font-weight:600; }
+  .repBody h4, #monthBox h4 { margin:18px 0 8px; font-size:16px; font-weight:600; }
+  .repBody .tiles, #monthBox .tiles { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:10px; }
+  .repBody .tiles div, #monthBox .tiles div { background:var(--fill); border-radius:12px; padding:9px 6px; text-align:center; } .repBody .tiles b, #monthBox .tiles b { display:block; font-size:17px; font-weight:600; font-variant-numeric:tabular-nums; } .repBody .tiles span, #monthBox .tiles span { font-size:12px; color:var(--dim); }
+  .mnav { display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; } .mnav b { font-size:17px; font-weight:600; } .mnav button { width:44px; height:44px; border:0; border-radius:22px; background:var(--fill); color:var(--fg); font-size:22px; } .mnav button:disabled { opacity:.3; }
+  #monthBox .notes { margin:6px 0 0; padding:0 0 0 18px; font-size:15px; line-height:1.4; } #monthBox .notes li { margin:0 0 6px; }
+  #inPctFit { margin:0 0 12px; }
+  .cmpBtn { display:block; width:100%; margin:10px 0 0; min-height:44px; border:0; border-radius:12px; background:var(--fill); color:var(--accent); font:inherit; font-size:15px; font-weight:600; }
+  .cmpBox { margin-top:10px; } .cmpBox p { margin:0 0 8px; font-size:14px; line-height:1.35; }
   #anaBox .tiles { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:14px; }
   #anaBox .tile { display:flex; flex-direction:column; min-width:0; }
   #anaBox .tile b { font-size:30px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.1; }
@@ -634,7 +652,8 @@
 
 <section id="dash" class="view on">
   <div id="dtop"><span id="clock">–:–</span><span id="sens"><i id="sPow"></i>Leistung<i id="sHr"></i>Puls<i id="sGps"></i><span id="gpsq">GPS –</span></span></div>
-  <div id="spdBox" class="card"><div id="spd">0.0</div><div class="lbl">km/h</div></div>
+  <div id="spdBox" class="card" role="button" tabindex="0"><div id="spd">0.0</div><div class="lbl">km/h</div><div id="pgDots" aria-hidden="true"><i class="on"></i><i></i></div></div>
+  <div id="page2"></div>
   <div id="nowRow">
     <div class="card"><div class="v"><span id="dPow">–</span><small>W</small></div><div class="lbl" id="dPowLbl">Leistung</div><div id="resBar" role="img" style="display:none"><i></i></div><div class="lbl" id="resTxt" style="display:none"></div></div>
     <div class="card"><div class="v"><span id="dHr">–</span><small>bpm</small></div><div class="lbl" id="dHrLbl">Puls</div></div>
@@ -725,6 +744,12 @@
     <h3 class="grp">Deine Form</h3>
     <div id="formBox" class="card"></div>
 
+    <h3 class="grp">Letzte Fahrten</h3>
+    <div id="repBox" class="card"></div>
+
+    <h3 class="grp">Monatsbericht</h3>
+    <div id="monthBox" class="card"></div>
+
     <h3 class="grp">Auswertung</h3>
     <div id="anaBox" class="card"></div>
 
@@ -776,6 +801,15 @@
   <div id="guide" class="card" style="display:none"></div>
 
   <h3 class="grp">Unterwegs</h3>
+  <details class="sec card" id="secPage">
+    <summary><h2>Eigene Datenseite</h2></summary>
+    <p class="hint">Im Reiter „Daten“ wechselt ein Tipp auf das Tempo zur zweiten Seite. Hier wählst du, welche sechs Werte dort groß stehen.</p>
+    <div id="pgGrid">
+      <label>Feld 1<select class="f" id="pg0"></select></label><label>Feld 2<select class="f" id="pg1"></select></label>
+      <label>Feld 3<select class="f" id="pg2"></select></label><label>Feld 4<select class="f" id="pg3"></select></label>
+      <label>Feld 5<select class="f" id="pg4"></select></label><label>Feld 6<select class="f" id="pg5"></select></label>
+    </div>
+  </details>
   <details class="sec card" id="secRide">
     <summary><h2>Aufzeichnung</h2><span class="sum" id="secRideSum"></span></summary>
     <p class="hint" id="recInfo">Keine gespeicherte Fahrt.</p>

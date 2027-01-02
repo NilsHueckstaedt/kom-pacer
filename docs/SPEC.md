@@ -78,6 +78,11 @@ Jede Anforderung hat eine Nummer; die Tests in `web/tests/e2e.js` nennen die Num
 | F66 | Automatisch zu Strava hochladen: eine fertige Einheit auf der Rolle sofort, eine Fahrt draußen 30 Minuten nach „Pause“ ohne Weiterfahren; ohne Netz wird es nachgeholt; abschaltbar im Menü | „Auto Upload für Strava einbauen“ |
 | F67 | Auf der Rolle zählen Fahrzeit und Strecke nach der echten vergangenen Zeit, auch wenn die App im Hintergrund seltener zum Zug kommt | „ging die 1. Einheit nur 47 Minuten obwohl da was von 65 stand“ |
 | F68 | Vorschau der Trainingseinheiten: vorab der Ablauf als Liste (Zeitpunkt, Dauer, Watt, Zone in Farbe, Wiederholungen zusammengefasst); während der Einheit der Verlauf mit Marke und die nächsten drei Abschnitte mit Zeit bis dahin | „Eine Vorschau für die Trainingseinheiten wäre cool sowohl im Vorhinein, als auch während der Einheit“ |
+| F69 | Geist-Fahrer: im Segment der Abstand in Metern zum eigenen besten Versuch, ohne eigenen Versuch zum KOM; jeder Versuch wird als Spur gespeichert (beste und drei neueste je Segment) | Auswahl aus der Ideenliste: KOM Nr. 3 |
+| F70 | Segment-Ansicht: breiter Balken vor/hinter dem Plan mit Geist-Marke, Nebenwerte ausgeblendet | Auswahl: Daten Nr. 18 |
+| F71 | Taktik je Segment: Ziel-Leistung je Drittel mit Grund (Anstieg, Gefälle, Wind) vor dem Start und im Segment-Blatt der Karte | Auswahl: KOM Nr. 4 |
+| F72 | Gruppen-Modus: Schalter „Heute in der Gruppe fahren“, rechnet mit 28 % weniger Luftwiderstand, gilt nur für den Tag | Auswahl: KOM Nr. 8 |
+| F73 | Leistungsverlauf der letzten 5 Minuten als Linie im Daten-Reiter, mit FTP-Linie | Auswahl: Daten Nr. 19 |
 
 ### Nicht funktional
 
@@ -201,6 +206,11 @@ nachgebildeten Bluetooth-Sensoren und nachgebildeten Diensten. Mit `--online` zu
 | F66 | ja, mit nachgebildetem Strava | der Ablauf mit dem echten Strava, besonders wenn die App während der 30 Minuten im Hintergrund liegt |
 | F67 | ja, mit künstlich verspätetem Takt | ob das die 47 statt 65 Minuten am echten iPhone erklärt |
 | F68 | ja | Lesbarkeit auf dem Rad aus einem Meter Abstand |
+| F69 | ja, gegen den KOM-Plan; der Abstand zum eigenen Versuch nur rechnerisch | zweiter Versuch auf der Straße gegen den eigenen Geist |
+| F70 | ja, in der Fahrsimulation | Lesbarkeit bei voller Fahrt |
+| F71 | ja | ob die Empfehlung auf der Straße sinnvoll ist |
+| F72 | ja | ob 28 % zur echten Gruppe passen (hängt von Position und Gruppengröße ab) |
+| F73 | ja | – |
 | N3, N5 | ja | – |
 | N7, N8 | ja | Offline-Start auf dem iPhone (Safari und Home-Bildschirm) |
 | N9 | nein (nur über die übrigen Tests abgesichert) | tatsächlicher Akkuverbrauch auf dem iPhone |

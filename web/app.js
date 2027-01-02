@@ -30,7 +30,10 @@
   let cfg = Object.assign({}, DEF, store.get("kp_cfg", {}));
   let rawSegs = store.get("kp_segs", []);       // [{id,name,kom,dist,pts}]
   let segs = [];
-  const rider = () => ({ mass: +cfg.weight + +cfg.bike, cda: +cfg.cda, crr: +cfg.crr, eta: 0.975, windFactor: +cfg.wf });
+  // Gruppen-Modus: gilt nur für den Tag, an dem er eingeschaltet wurde; im Windschatten rund 28 % weniger Luftwiderstand
+  const DRAFT = 0.72, dayNow = () => new Date().toLocaleDateString("sv");
+  const group = () => store.get("kp_grp", "") === dayNow();
+  const rider = () => ({ mass: +cfg.weight + +cfg.bike, cda: +cfg.cda * (group() ? DRAFT : 1), crr: +cfg.crr, eta: 0.975, windFactor: +cfg.wf });
 
   // ---------- Wetter ----------
   let wx = store.get("kp_wx", null);           // {ws, wd, tc, pr, t, lat, lon}
@@ -305,6 +308,7 @@
   const reserve = () => (RES.m && RES.wb != null ? { pct: Math.round(RES.wb / RES.m.w * 100), j: RES.wb, cp: Math.round(RES.m.cp), w: Math.round(RES.m.w), real: RES.m.real } : null);
   // Ehrliche Einschätzung: Ist die KOM-Zeit allein ohne Wind überhaupt plausibel? Welche Zeit schaffst du selbst, ab wie viel Rückenwind reicht es?
   const ELITE = (t) => 450 + 28000 / Math.max(5, t);     // grobe Obergrenze eines sehr starken Fahrers allein (Watt)
+  const pwHist = [];                                   // Leistung der letzten 5 Minuten, ein Wert je Sekunde
   function segDeep(seg) {
     const r = rider(), e = env(), key = [e.ws, e.wd, e.tc, r.mass, r.cda, cfg.margin, cfg.ftp].join("|"), now = Date.now();
     if (seg._deep && seg._deep.key === key && now - seg._deep.t < 300000) return seg._deep;
@@ -488,6 +492,7 @@
   function tick() {
     const now = nowFn(), fresh = fix && now - fix.t <= 6000;
     reserveTick(now, blePower != null && now - bleAt < 5000 ? blePower : null);
+    if (blePower != null && now - bleAt < 5000) { pwHist.push(Math.round(blePower)); if (pwHist.length > 300) pwHist.shift(); } else if (pwHist.length) { pwHist.push(0); if (pwHist.length > 300) pwHist.shift(); if (!pwHist.some((x) => x > 0)) pwHist.length = 0; }
     if (fresh) {
       // Geschwindigkeit glätten
       vS = vPrev == null ? fix.v : 0.6 * vS + 0.4 * fix.v;
@@ -546,6 +551,28 @@
     return t;
   }
   const bestOf = (a) => a.reduce((b, x) => (!b || x[1] < b[1] ? x : b), null);
+  // Spur eines Versuchs: alle 2 s Strecke (m) und Leistung (W). Je Segment bleiben die beste und die drei neuesten, höchstens 40 Segmente.
+  let traces = store.get("kp_trace", {});
+  function saveTrace(id, t, tr) {
+    if (!tr || tr.d.length < 3) return;
+    const a = traces[id] = traces[id] || []; a.push({ day: dayNow(), t: +t.toFixed(1), d: tr.d, w: tr.w });
+    const best = a.reduce((x, y) => (y.t < x.t ? y : x)); while (a.length > 4) a.splice(a[0] === best ? 1 : 0, 1);
+    const ids = Object.keys(traces); if (ids.length > 40) delete traces[ids[0]];
+    store.set("kp_trace", traces);
+  }
+  const bestTrace = (id) => (traces[id] && traces[id].length ? traces[id].reduce((x, y) => (y.t < x.t ? y : x)) : null);
+  const trD = (tr, el) => { const i = Math.min(tr.d.length - 1, Math.max(0, el / 2 - 1)), a = Math.floor(i), b = Math.min(tr.d.length - 1, a + 1); return el < 2 ? tr.d[0] * el / 2 : tr.d[a] + (tr.d[b] - tr.d[a]) * (i - a); };
+  const trT = (tr, d) => { let k = 0; while (k < tr.d.length && tr.d[k] < d) k++; if (k >= tr.d.length) return tr.t; const d0 = k ? tr.d[k - 1] : 0, t0 = k * 2; return t0 + (tr.d[k] > d0 ? (d - d0) / (tr.d[k] - d0) * 2 : 0); };
+  // Taktik: Ziel-Leistung je Drittel mit dem Grund (Anstieg, Gefälle, Gegen- oder Rückenwind)
+  function segTactic(seg) {
+    const r = rider(), e = env(); plan(seg, r, e); const need = segInfo(seg, r, e).need, T = [0, 1, 2].map(() => ({ L: 0, f: 0, g: 0, h: 0 })); let d = 0;
+    for (const x of seg.secs) { const o = T[Math.min(2, Math.floor((d + x.L / 2) / seg.total * 3))]; o.L += x.L; o.f += (x.f || 1) * x.L; o.g += x.g * x.L; o.h += KP.headwind(e.ws, e.wd, x.b, r.windFactor) * x.L; d += x.L; }
+    const w = T.map((o) => (o.L ? Math.round(need * o.f / o.L / 10) * 10 : Math.round(need / 10) * 10));
+    const why = (o) => { if (!o.L) return ""; const g = o.g / o.L * 100, h = o.h / o.L; return g >= 2 ? `Anstieg ${g.toFixed(0)} %` : g <= -1.5 ? "bergab" : h >= 1.5 ? "Gegenwind" : h <= -1.5 ? "Rückenwind" : ""; };
+    const end = seg.total > 500 ? " Letzte 200 m alles geben." : " Am Ende alles geben.";
+    if (Math.max(...w) - Math.min(...w) <= 0.04 * need) return `Taktik: gleichmäßig ${w[1]} W.` + end;
+    return "Taktik: " + ["Anfang", "Mitte", "Schluss"].map((n, i) => `${n} ${w[i]} W` + (why(T[i]) ? ` (${why(T[i])})` : "")).join(", ") + "." + end;
+  }
   function addTry(seg, t, sp, w) {
     const a = tries[seg.id] = tries[seg.id] || [], prev = bestOf(a);
     const cur = [new Date().toLocaleDateString("sv"), +t.toFixed(1), sp && sp.length === 2 ? [sp[0], sp[1] - sp[0], t - sp[1]].map((x) => +x.toFixed(1)) : null, w];
@@ -749,7 +776,11 @@
         if (tight && rs.pct < 35 && S.resSaid !== S.t0 && goal - el > 8) { S.resSaid = S.t0; say("Reserve wird knapp. Gleichmäßig bleiben"); } }
       out.delta = el - planTimeAt(S.prog);
       out.rest = seg.total - S.prog;
-      if (S.spT0 !== S.t0) { S.spT0 = S.t0; S.sp = []; S.pwS = 0; S.pwN = 0; }          // Zwischenzeiten nach jedem Drittel, Ø-Leistung vom Powermeter
+      if (S.spT0 !== S.t0) { S.spT0 = S.t0; S.sp = []; S.pwS = 0; S.pwN = 0; S.tr = { d: [], w: [] }; S.ghost = bestTrace(seg.id); }
+      while (S.tr.d.length < Math.floor(el / 2) && S.tr.d.length < 900) { S.tr.d.push(Math.round(S.prog)); S.tr.w.push(blePower != null && now - bleAt < 5000 ? Math.round(blePower) : null); }
+      // Geist: der eigene beste Versuch, sonst der KOM-Plan. Abstand in Metern und Sekunden (+ = du liegst vorn)
+      const gh = S.ghost, gd = gh ? trD(gh, el) : KP.interp(S.plan.t, S.plan.d, el);
+      out.bar = { lead: -out.delta, gm: S.prog - Math.min(seg.total, gd), gs: gh ? trT(gh, S.prog) - el : -out.delta, who: gh ? `dein Bester (${fmt(gh.t)})` : "KOM-Plan", own: !!gh };          // Zwischenzeiten nach jedem Drittel, Ø-Leistung vom Powermeter
       while (S.sp.length < 2 && S.prog >= seg.total * (S.sp.length + 1) / 3) S.sp.push(el);
       if (blePower != null && now - bleAt < 5000) { S.pwS += blePower; S.pwN++; }
       // Ansagen im Segment: Start, alle 15 s der Stand zum Plan, 200 m vor dem Ziel – damit der Blick auf der Straße bleibt
@@ -771,6 +802,7 @@
         const df = tEnd - seg.kom, sec = Math.abs(df) < 10 ? Math.abs(df).toFixed(1).replace(".", ",") : String(Math.round(Math.abs(df)));
         say(df < 0 ? `Geschafft. ${sec} Sekunden unter der Bestzeit` : `Segment beendet. ${sec} Sekunden über der Bestzeit`);
         const cmp = addTry(seg, tEnd, S.sp, S.pwN ? Math.round(S.pwS / S.pwN) : null); toast(cmp);
+        S.tr.d.push(Math.round(seg.total)); S.tr.w.push(blePower != null && now - bleAt < 5000 ? Math.round(blePower) : null); saveTrace(seg.id, tEnd, S.tr);
         if (curView === "ride") renderKomCan();
         if (rec.on || rec.samples.length) { (rec.efforts = rec.efforts || []).push({ id: seg.id, name: seg.name, t: +tEnd.toFixed(1), kom: seg.kom, cmp }); if (rec.efforts.length > 30) rec.efforts.shift(); } }
       else if (el > 2 * seg.kom + 60) { S.state = 0; S.prevAlong = null; }
@@ -818,6 +850,17 @@
       : "Wind: keine Daten – gerechnet wird windstill";
     if (o.hw != null && Math.abs(o.hw) >= 0.3) w += o.hw > 0 ? ` · Gegenwind ${o.hw.toFixed(1)}` : ` · Rückenwind ${(-o.hw).toFixed(1)}`;
     $("wind").textContent = w;
+    // Balken im Segment: Mitte = im Plan, nach rechts grün = vor dem Plan, nach links rot = dahinter (Skala ±10 s); Marke = Geist
+    const bar = o.bar, sb = $("segBar"); sb.style.display = mode === "seg" && bar ? "" : "none";
+    if (mode === "seg" && bar) {
+      const cl = (x) => Math.max(-10, Math.min(10, x)), l = cl(bar.lead), f = $("sbFill");
+      f.style.left = (l >= 0 ? 50 : 50 + l * 5) + "%"; f.style.width = Math.abs(l) * 5 + "%"; f.className = l >= 0 ? "ok" : "bad";
+      const g = $("sbGhost"); g.style.display = bar.own ? "" : "none"; g.style.left = 50 + cl(bar.lead - bar.gs) * 5 + "%";
+      const a = Math.abs(bar.lead), m = Math.abs(Math.round(bar.gm));
+      put("sbL", a < 0.5 ? "Im Plan" : `${a.toFixed(a < 10 ? 1 : 0).replace(".", ",")} s ${bar.lead > 0 ? "vor" : "hinter"} dem Plan`);
+      put("sbR", bar.own ? (m < 2 ? `Gleichauf mit ${bar.who}` : `${m} m ${bar.gm > 0 ? "vor" : "hinter"} ${bar.who}`) : (m < 2 ? "Gleichauf mit dem KOM" : `${m} m ${bar.gm > 0 ? "vor" : "hinter"} dem KOM`));
+      sb.setAttribute("aria-label", $("sbL").textContent + ", " + $("sbR").textContent);
+    }
     renderKomCard(o);
     const st = $("status");
     st.textContent = o.status || "";
@@ -839,6 +882,7 @@
         (Math.abs(i.hw) >= 0.3 ? (i.hw > 0 ? ` · Gegenwind ${i.hw.toFixed(1).replace(".", ",")} m/s` : ` · Rückenwind ${(-i.hw).toFixed(1).replace(".", ",")} m/s`) : " · kaum Wind");
       const b = segBrief(c.seg), vt = `${b.verdict} (${b.pct} % deiner Leistung)`, ve = $("komVerdict");
       put("komDeep", S.state === 1 ? "" : segDeep(c.seg).lines.join(" "));
+      put("komTac", S.state === 0 ? segTactic(c.seg) + (group() ? " Gerechnet mit Windschatten in der Gruppe." : "") : "");
       if (ve.textContent !== vt) { ve.textContent = vt; ve.className = b.cls; }
     }
     const box = $("komNext");
@@ -1143,6 +1187,14 @@
       put("dKj", rec.pN ? String(Math.round(rec.pSum / rec.pN * rec.mov / 1000)) : "–");
       put("dAvgH", hn ? String(Math.round(hs / hn)) : "–");
     }
+    // Leistungsverlauf der letzten 5 Minuten: alle 5 s neu gezeichnet
+    const sp = $("pwSpark"); sp.style.display = pwHist.length >= 10 ? "" : "none";
+    if (pwHist.length >= 10 && (renderDash.sp || 0) + 5000 <= Date.now()) {
+      renderDash.sp = Date.now();
+      const n = pwHist.length, top = Math.max(+cfg.ftp * 1.3, ...pwHist), pts = []; for (let i = 0; i < n; i += Math.max(1, Math.floor(n / 100))) { let a = 0, c = 0; for (let j = i; j < Math.min(n, i + 5); j++) { a += pwHist[j]; c++; } pts.push(`${(100 - (n - 1 - i) / 299 * 100).toFixed(1)},${(23 - a / c / top * 21).toFixed(1)}`); }
+      $("pwLine").setAttribute("points", pts.join(" ")); $("pwFtp").setAttribute("y1", 23 - +cfg.ftp / top * 21); $("pwFtp").setAttribute("y2", 23 - +cfg.ftp / top * 21);
+      sp.setAttribute("aria-label", `Leistungsverlauf der letzten ${Math.round(n / 60) || 1} Minuten, zuletzt ${pwHist[n - 1]} Watt`);
+    }
     let k = "";
     if (segs.length && S.seg && fresh) {
       if (S.state === 1) k = "Im Segment: " + S.seg.name;
@@ -1335,6 +1387,8 @@
   }, { passive: true });
   // Kurze Betonung, wenn sich etwas Wichtiges ändert (Zielwert, Modus) – läuft als CSS-Animation, kostet keinen Dauerstrom
   function pulse(el) { if (!el) return; el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop"); }
-  window.__kp = { segDeep, reserve, cpModel, checkUpdate, curve2, tryInfo, addTry, komCan, renderKomCan, tries: () => tries, fav: () => fav, rideSummary, said, backupData, restore, bestDays, komRound, stravaGet, pulse, bleWhy, indoor: () => indoor, setIndoor, feedPower, onPower, powerCap, powerCurve, bestPowers, segBrief, awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
+  const setGroup = (on) => { store.set("kp_grp", on ? dayNow() : ""); for (const x of segs) { x._info = x._deep = x._brief = null; } replan(); $("grp").checked = group(); renderKomCan(); if (window.__nav && window.__nav.drawSegments) window.__nav.drawSegments(); };
+  $("grp").checked = group(); $("grp").onchange = () => setGroup($("grp").checked);
+  window.__kp = { group, setGroup, segTactic, traces: () => traces, saveTrace, bestTrace, pwHist, segDeep, reserve, cpModel, checkUpdate, curve2, tryInfo, addTry, komCan, renderKomCan, tries: () => tries, fav: () => fav, rideSummary, said, backupData, restore, bestDays, komRound, stravaGet, pulse, bleWhy, indoor: () => indoor, setIndoor, feedPower, onPower, powerCap, powerCurve, bestPowers, segBrief, awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
     power: () => live(blePower, bleAt, nowFn()), store, show };
 })();

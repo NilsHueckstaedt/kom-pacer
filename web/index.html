@@ -153,6 +153,18 @@
   .gauge .b { width:40%; background:var(--blu); border-radius:0 16px 16px 0; }
   .needle { position:absolute; top:-8px; bottom:-8px; width:12px; margin-left:-6px; background:var(--fg); border:3px solid var(--card);
     border-radius:6px; left:0; transition:left .35s linear; box-shadow:0 1px 4px rgba(0,0,0,.35); }
+  #segBar { margin:10px 2px 2px; } #sbTrack { position:relative; height:26px; border-radius:13px; background:var(--fill); overflow:hidden; }
+  #sbFill { position:absolute; top:0; bottom:0; transition:left .4s, width .4s; } #sbFill.ok { background:var(--grn); } #sbFill.bad { background:var(--red); }
+  #sbMid { position:absolute; left:50%; top:0; bottom:0; width:2px; margin-left:-1px; background:var(--fg); opacity:.55; }
+  #sbGhost { position:absolute; top:3px; bottom:3px; width:6px; margin-left:-3px; border-radius:3px; background:var(--fg); box-shadow:0 0 0 2px var(--card); transition:left .4s; }
+  #sbTxt { display:flex; justify-content:space-between; gap:10px; margin-top:6px; font-size:15px; font-weight:600; } #sbR { color:var(--dim); font-weight:400; text-align:right; }
+  #ride.m-seg #komGrid, #ride.m-seg #komMeta, #ride.m-seg #komVerdict, #ride.m-seg #komNext, #ride.m-seg #wind { display:none; }
+  #komTac { margin-top:8px; font-size:15px; line-height:1.35; } #komTac:empty { display:none; }
+  #grpRow { padding:12px 16px; margin-top:14px; } #grpHint { margin:6px 4px 0; }
+  #tripHead { display:flex; align-items:center; gap:8px; } #tripHead .lbl { flex:1; }
+  #pwSpark { flex:0 0 38%; height:20px; } #pwLine { fill:none; stroke:var(--accent); stroke-width:1.6; vector-effect:non-scaling-stroke; stroke-linejoin:round; }
+  #pwFtp { stroke:var(--dim); stroke-width:1; stroke-dasharray:2 3; vector-effect:non-scaling-stroke; opacity:.6; }
+  #pwSparkLbl { font-size:10px; color:var(--dim); white-space:nowrap; } #pwSpark[style*="none"] + #pwSparkLbl { display:none; }
   #row { display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; text-align:center; }
   #row > div { padding:6px 2px; }
   #row .v { font-size:26px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.1; }
@@ -617,7 +629,8 @@
     <div class="card"><div class="v"><span id="dCad">–</span><small>rpm</small></div><div class="lbl">Trittfrequenz</div></div>
   </div>
   <div id="tripBox" class="card">
-    <div class="lbl" id="tripLbl">Fahrt</div>
+    <div id="tripHead"><div class="lbl" id="tripLbl">Fahrt</div>
+      <svg id="pwSpark" viewBox="0 0 100 24" preserveAspectRatio="none" role="img" style="display:none"><line id="pwFtp" x1="0" x2="100" y1="12" y2="12"/><polyline id="pwLine" points=""/></svg><span id="pwSparkLbl">Watt · 5 min</span></div>
     <div id="tripMain">
       <div><div class="v"><span id="dDist">0.00</span><small>km</small></div><div class="lbl">Distanz</div></div>
       <div><div class="v" id="dTime">0:00:00</div><div class="lbl">Fahrzeit</div></div>
@@ -649,6 +662,10 @@
     <div class="card"><div class="v" id="delta">–</div><div class="lbl">zum KOM-Plan</div></div>
     <div class="card"><div class="v" id="rest">–</div><div class="lbl">Rest</div></div>
   </div>
+  <div id="segBar" style="display:none" role="img">
+    <div id="sbTrack"><i id="sbFill"></i><i id="sbMid"></i><i id="sbGhost"></i></div>
+    <div id="sbTxt"><span id="sbL"></span><span id="sbR"></span></div>
+  </div>
   <div id="komCard" class="card">
     <div id="komHead"><span id="komBadge"></span><span id="komWhen"><b id="kwMain"></b><i id="kwSep"></i><span id="kwRest"></span></span></div>
     <div id="komGrid">
@@ -660,12 +677,15 @@
     <div id="komMeta"></div>
     <div id="komVerdict"></div>
     <div id="komDeep"></div>
+    <div id="komTac"></div>
   </div>
   <div id="komNext"></div>
   <div id="wind"></div>
   <div id="status">Warte auf GPS …</div>
  </div>
  <div id="komCanWrap">
+  <label class="switch card" id="grpRow">Heute in der Gruppe fahren <input type="checkbox" id="grp"></label>
+  <p class="hint" id="grpHint">Im Windschatten rechnet die App mit 28 % weniger Luftwiderstand: nötige Watt und Machbarkeit ändern sich. Gilt nur für heute.</p>
   <h3 class="grp">Machbare KOMs</h3>
   <div id="komCan" class="card"></div>
  </div>

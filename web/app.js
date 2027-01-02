@@ -971,11 +971,13 @@
   const live = (val, at, now) => (val != null && now - at < 5000 ? val : null);
   function recStep(now, fresh) {
     if (indoor) {
-      if (!rec.on) return;
+      if (!rec.on) { recStep.at = 0; return; }
+      // echte vergangene Zeit zählen: liegt die App im Hintergrund, kommt der Takt seltener als einmal je Sekunde
+      const gap = recStep.at ? (Date.now() - recStep.at) / 1000 : 1, dt = gap < 1.5 ? 1 : Math.min(10, Math.round(gap)); recStep.at = Date.now();
       if (vS > 0.8) {
-        rec.mov += 1; rec.dist += vS; rec.indoor = true;
+        rec.mov += dt; rec.dist += vS * dt; rec.indoor = true;
         const rn = Date.now(), p = live(blePower, bleAt, nowFn()), c = live(cad, cadAt, rn), h = live(hr, hrAt, rn);
-        if (p != null) { rec.pSum += p; rec.pN += 1; }
+        if (p != null) { rec.pSum += p * dt; rec.pN += dt; }
         rec.samples.push([Math.round(now / 1000), null, null, null, +rec.dist.toFixed(1), +vS.toFixed(2), p == null ? null : Math.round(p), h, c == null ? null : Math.round(c)]);
       }
       if (++recTicks % 15 === 0) saveRec();
@@ -1004,7 +1006,8 @@
     if (!rec.on && !rec.samples.length) rec.start = Date.now();
     rec.on = !rec.on;
     if (rec.on) { A.at = 0; A.pause = 0; }      // neue Fahrt: sofort KOMs in der Nähe aus Strava holen
-    else if (rec.samples.length > 30) toast("Fahrt pausiert – hier tippen für die Zusammenfassung.", () => { $("toast").style.display = "none"; show("setup"); $("secRide").open = true; $("secRide").scrollIntoView({ block: "start" }); });
+    if (rec.on) delete rec.pauseAt; else rec.pauseAt = Date.now();       // für das automatische Hochladen nach einer langen Pause
+    if (!rec.on && rec.samples.length > 30) toast(window.__strava && window.__strava.connected() && window.__strava.auto() ? "Fahrt pausiert – ohne Weiterfahren geht sie in 30 Minuten von selbst zu Strava. Tippen für die Zusammenfassung." : "Fahrt pausiert – hier tippen für die Zusammenfassung.", () => { $("toast").style.display = "none"; show("setup"); $("secRide").open = true; $("secRide").scrollIntoView({ block: "start" }); });
     store.set("kp_rec", rec);
     startGps(); keepAwake();
     renderRecButtons();

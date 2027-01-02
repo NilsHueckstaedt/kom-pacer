@@ -745,6 +745,10 @@ async function testIndoor(browser) {
     for (let i = 0; i < 90; i++) { sent = __train.ergMatch(200, p, 1); p = sent * 0.9; }          // Powermeter zeigt 10 % weniger als der Trainer
     const still = __train.ergMatch(200, 0, 1), k = __train.ergK(), saved = +JSON.parse(localStorage.getItem("kp_ergk")); T.own = true; return { own, sent, p: Math.round(p), still, k, saved }; });
   check("F53", "Abgleich: zeigt der Powermeter 10 % weniger als der Trainer, steigt die Vorgabe an den Trainer, bis am Powermeter die Ziel-Watt ankommen; ohne eigenen Powermeter und ohne Tritt bleibt sie stehen", m.own === 200 && Math.abs(m.p - 200) <= 3 && m.sent >= 218 && m.sent <= 226 && m.still === m.sent && Math.abs(m.saved - m.k) < 0.001, `Ziel 200 W → Trainer ${m.sent} W, Powermeter ${m.p} W`);
+  const slow = await page.evaluate(async () => { const r = __kp.rec(), m0 = r.mov, d0 = r.dist, real = Date.now; await new Promise((q) => setTimeout(q, 1100)); const m1 = r.mov; Date.now = () => real() + 7000; await new Promise((q) => setTimeout(q, 1050)); Date.now = real;
+    return { on: r.on, base: m1 - m0, dm: r.mov - m1, dd: r.dist - d0, v: r.samples.length ? r.samples[r.samples.length - 1][5] : 0 }; });
+  check("F67", "Auf der Rolle zählt die echte vergangene Zeit: kommt der Takt verspätet (App im Hintergrund), gehen Fahrzeit und Strecke nicht verloren", slow.on && slow.base >= 1 && slow.base <= 2 && slow.dm >= 7 && slow.dm <= 10 && slow.dd > slow.v * 7, `normal +${slow.base} s, nach 7 s Lücke +${slow.dm} s Fahrzeit`);
+  await page.waitForTimeout(8000);            // der künstliche Zeitsprung der Prüfung davor muss erst abklingen
   await page.evaluate(() => { __trainer.watts = 0; }); await page.waitForTimeout(10000);
   const n1 = await page.evaluate(() => __kp.rec().samples.length); await page.waitForTimeout(2000);
   check("F37", "Ohne Tritt pausiert die Aufzeichnung von selbst", await page.evaluate((n1) => __kp.rec().samples.length === n1, n1));
@@ -814,6 +818,21 @@ async function testStrava(browser) {
   check("F19", "Abgelaufener Token wird vorher automatisch erneuert", calls.token.length === 2 && calls.token[1].grant_type === "refresh_token" && calls.token[1].refresh_token === "REF1" && up.auth === "Bearer ACC2");
   check("F20", "Hochgeladene Datei ist die TCX-Fahrt mit allen Messpunkten", /name="data_type"\r\n\r\ntcx/.test(up.body) && (up.body.match(/<Trackpoint>/g) || []).length === n0 && /name="external_id"\r\n\r\nkompacer-\d+/.test(up.body), (up.body.match(/<Trackpoint>/g) || []).length + " Trackpoints");
   check("F20", "Nach Bestätigung durch Strava ist die App bereit für die nächste Fahrt", on.n === 0 && on.btn === "Start" && /Fahrt ist bei Strava/.test(on.toast), on.toast);
+  // automatisch: nach langer Pause und nach einer fertigen Einheit
+  const mk = (extra) => page.evaluate((extra) => { const r = __kp.rec(), t = Date.now(); r.samples.length = 0; for (let i = 0; i < 70; i++) r.samples.push([t - (70 - i) * 1000, 52.4, 13.05, 30, 0, 8, 200, 140, 90]); r.dist = 560; r.mov = 70; r.on = false; Object.assign(r, extra); }, extra);
+  await mk({ pauseAt: Date.now() - 10 * 60000 });
+  const a1 = await page.evaluate(() => __strava.autoCheck());
+  await mk({ pauseAt: Date.now() - 31 * 60000 });
+  const a2 = await page.evaluate(() => __strava.autoCheck());
+  await page.waitForFunction(() => __kp.rec().samples.length === 0, null, { timeout: 10000 }).catch(() => {});
+  const u2 = calls.uploads.length;
+  await mk({ indoor: true, dist: 0 });
+  const a3 = await page.evaluate(() => __strava.sessionDone());
+  await page.waitForFunction(() => __kp.rec().samples.length === 0, null, { timeout: 10000 }).catch(() => {});
+  const u3 = calls.uploads.length, b3 = (calls.uploads[u3 - 1] || { body: "" }).body;
+  await mk({ indoor: false, pauseAt: Date.now() - 31 * 60000 }); await page.evaluate(() => { stAuto.click(); });
+  const a4 = await page.evaluate(() => __strava.autoCheck() || __strava.sessionDone());
+  check("F66", "Automatisch zu Strava: 30 Minuten nach „Pause“ und sofort nach einer fertigen Rollen-Einheit; nicht bei kurzer Pause und nicht, wenn der Schalter aus ist", a1 === false && a2 === true && u2 === 2 && a3 === true && u3 === 3 && /name="trainer"\r\n\r\n1/.test(b3) && a4 === false && calls.uploads.length === 3, `kurze Pause ${a1} · lange Pause ${a2} · Rolle ${a3} · Schalter aus ${a4} · ${calls.uploads.length} Uploads`);
   check("N5", "Keine Skriptfehler", page.errs.length === 0, page.errs.join("; "));
   await ctx.close();
 }
@@ -878,6 +897,12 @@ async function testTraining(browser) {
   await page.evaluate(() => { window.__wkSpeed = 4; __train.start(__train.plan()[2].id); });
   await page.waitForTimeout(1100);
   const s1 = await page.evaluate(() => ({ tg: wkTarget.textContent, ist: wkIst.textContent, step: wkStep.textContent, next: wkNext.textContent, needle: parseFloat(wkNeedle.style.left), live: livePow.textContent + "/" + liveHr.textContent, rec: __kp.rec().on, run: document.getElementById("train").classList.contains("run") }));
+  const pv = await page.evaluate(() => { const r = [...document.querySelectorAll("#wkUp .stp")], wb = wkBox.getBoundingClientRect(), bt = wkBtns.getBoundingClientRect(), tb = wkTargetBox.getBoundingClientRect();
+    const demo = __train.stepList({ steps: [{ dur: 720, a: 0.45, b: 0.75, ramp: true }, ...[0, 1, 2].flatMap(() => [{ dur: 120, a: 1.5, b: 1.5 }, { dur: 240, a: 0.5, b: 0.5 }]), { dur: 480, a: 0.6, b: 0.4, ramp: true }] });
+    return { n: r.length, row: r[0] ? r[0].textContent : "", col: r[0] ? r[0].style.borderLeftColor : "", bars: wkProf.children.length, pos: parseFloat(wkPos.style.left), stripe: getComputedStyle(wkStep, "::before").backgroundColor, fits: bt.bottom <= innerHeight + 1 && tb.height > 120 && wkUp.getBoundingClientRect().bottom <= bt.top + 1,
+      demo: [...demo.children].map((x) => x.textContent), dcol: [...demo.children].map((x) => x.style.borderLeftColor) }; });
+  check("F68", "Vorschau während der Einheit: Verlauf mit Marke, nächster Abschnitt mit Zeit bis dahin, Dauer, Watt und Zonenfarbe; nichts wird verdeckt", pv.n === 1 && /^in 0:0\d8 s · 200 WZ3 · Tempo$/.test(pv.row) && pv.col === "rgb(52, 199, 89)" && pv.bars === 2 && pv.pos > 5 && pv.pos < 50 && /rgb/.test(pv.stripe) && pv.fits, `${pv.row} · Marke bei ${Math.round(pv.pos)} %`);
+  check("F68", "Vorschau vorab: Ablauf als Liste mit Zeitpunkt, Dauer, Watt und Zone; Wiederholungen zusammengefasst", pv.demo.length === 4 && /^ab 0′12 min · /.test(pv.demo[0]) && /^ab 12′3× 2 min · 375 WZ6 · Anaerob$/.test(pv.demo[1]) && /^dazwischen 4 min · 125 WZ1 · Erholung$/.test(pv.demo[2]) && /^ab 30′8 min/.test(pv.demo[3]) && pv.dcol[1] === "rgb(255, 59, 48)", pv.demo.join(" | "));
   await page.screenshot({ path: path.join(SHOTS, "training-lauf.png") });
   check("F25", "Workout-Anzeige: Ziel 300 W, Ist 300 W, Zeiger mittig (grün), Vorschau", s1.run && s1.tg === "300" && s1.ist === "300" && Math.abs(s1.needle - 50) < 2 && /Abschnitt 1 von 2/.test(s1.step) && /Danach: 0:08 · 200 W/.test(s1.next), `${s1.tg} W / ${s1.ist} W, Zeiger ${s1.needle} %, ${s1.next}`);
   check("F28", "Leistung und Puls bleiben im Training sichtbar", s1.live === "300/150", s1.live);

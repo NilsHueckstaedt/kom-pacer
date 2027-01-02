@@ -99,6 +99,22 @@
     busy = false;
     render(true);
   }
+  // Automatisch hochladen: nach einer beendeten Einheit auf der Rolle sofort, sonst 30 Minuten nach „Pause“ ohne Weiterfahren
+  const AUTO_MS = 30 * 60000;
+  const worth = (rec) => rec.samples.length >= 60 && (rec.indoor || rec.dist > 500);      // kurze Fehlstarts bleiben liegen
+  function autoCheck() {
+    const rec = kp.rec();
+    if (busy || !st.auto || !connected() || rec.on || !worth(rec) || !rec.pauseAt || Date.now() - rec.pauseAt < AUTO_MS) return false;
+    uploadRide(); return true;
+  }
+  function sessionDone() {
+    const rec = kp.rec();
+    if (busy || !st.auto || !connected() || !worth(rec)) return false;
+    uploadRide(); return true;
+  }
+  setInterval(autoCheck, 60000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) autoCheck(); });
+  setTimeout(autoCheck, 5000);
   function retryPending() { if (st.pending && connected() && !kp.rec().on && kp.rec().samples.length) uploadRide(); }
 
   // ---------- Anzeige ----------
@@ -111,6 +127,7 @@
     $("stForm").style.display = on ? "none" : "block";
     $("stUpload").style.display = $("stDisconnect").style.display = on ? "block" : "none";
     $("stAutoRow").style.display = on ? "flex" : "none";
+    $("stAutoHint").style.display = on && st.auto ? "" : "none";
     $("tokenRow").style.display = on ? "none" : "block";
     $("stAuto").checked = !!st.auto;
     $("stCid").value = st.cid || ""; $("stSecret").value = st.secret || "";
@@ -127,7 +144,7 @@
   $("stUpload").onclick = uploadRide;
   $("stAuto").onchange = () => { st.auto = $("stAuto").checked; save(); render(); };
   window.addEventListener("online", retryPending);
-  window.__strava = { connected, token, uploadRide, auto: () => !!st.auto, state: () => st };
+  window.__strava = { autoCheck, sessionDone, connected, token, uploadRide, auto: () => !!st.auto, state: () => st };
   render();
   handleReturn().then(retryPending);
 })();

@@ -70,6 +70,7 @@
     el("div", "row", `${b.len} · ${b.grade} · KOM ${b.kom}`);
     const ti = kp.tryInfo(seg.id); if (ti) el("div", "tries", ti.text);
     const deep = kp.segDeep(seg).lines; if (deep.length) el("div", "deep", deep.join(" "));
+    el("div", "deep tac", kp.segTactic(seg) + (kp.group() ? " Gerechnet mit Windschatten in der Gruppe." : ""));
     const g = el("div", "grid", "");
     for (const [v, l] of [[b.kmh, "Ø km/h nötig"], [b.need, "Ø Watt nötig"], [b.cap, "dein Maximum"]]) { const c = document.createElement("div"), n = document.createElement("b"), t = document.createElement("span"); n.textContent = v; t.textContent = l; c.append(n, t); g.append(c); }
     el("div", "verdict " + b.cls, `${b.verdict} (${b.pct} % deiner Leistung)`);

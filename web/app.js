@@ -37,7 +37,9 @@
 
   // ---------- Wetter ----------
   let wx = store.get("kp_wx", null);           // {ws, wd, tc, pr, t, lat, lon}
+  const VR = { on: false, seg: null, d: 0, v: 0, done: false };        // Segment oder Strecke auf der Rolle nachfahren
   function env() {
+    if (VR.on) return { tc: 18, pr: 1013, ws: 0, wd: 0, auto: false };       // drinnen: kein Wind
     const fresh = wx && Date.now() - wx.t < 90 * 60000;
     const e = { tc: fresh ? wx.tc : 12, pr: fresh ? wx.pr : 1013, ws: fresh ? wx.ws : 0, wd: fresh ? wx.wd : 0, auto: !!fresh };
     if (cfg.mws !== "" && !isNaN(+cfg.mws)) { e.ws = +cfg.mws; e.wd = +cfg.mwd || 0; e.manual = true; }
@@ -388,7 +390,7 @@
             .map((a) => [a.id, a.start_latlng && a.start_latlng.length ? +a.start_latlng[0].toFixed(3) : null, a.start_latlng && a.start_latlng.length ? +a.start_latlng[1].toFixed(3) : null]);
           idx.pw = (Array.isArray(l) ? l : []).filter((a) => a.device_watts && /Ride$/.test(a.sport_type || a.type || "") && t0 - Date.parse(a.start_date) < PC_DAYS * DAY).map((a) => [a.id, Date.parse(a.start_date)]);
           // Verläufe der letzten 120 Fahrten draußen: für die Karte „Meine Fahrten“
-          store.set("kp_heat", (Array.isArray(l) ? l : []).filter((a) => /Ride$/.test(a.sport_type || a.type || "") && !a.trainer && a.map && a.map.summary_polyline && a.map.summary_polyline.length < 6000).slice(0, 120).map((a) => a.map.summary_polyline));
+          store.set("kp_heat", (Array.isArray(l) ? l : []).filter((a) => /Ride$/.test(a.sport_type || a.type || "") && !a.trainer && a.map && a.map.summary_polyline && a.map.summary_polyline.length < 6000).slice(0, 120).map((a) => [a.map.summary_polyline, String(a.name || "Fahrt").slice(0, 30), Math.round((a.distance || 0) / 100) / 10]));
           idx.listAt = t0;
         });
         // d) Bestleistungen: je Runde die Leistungsdaten einer Fahrt mit Powermeter auswerten
@@ -488,7 +490,43 @@
     let lo = 0, hi = 25; for (let i = 0; i < 24; i++) { const v = (lo + hi) / 2; if (k * v * v * v + f * v > P) hi = v; else lo = v; }
     return lo;
   }
-  function setIndoor(on) { indoor = !!on; store.set("kp_indoor", indoor); vInd = 0; if (indoor) stopGps(); else startGps(); }
+  // ---------- Auf der Rolle nachfahren: Tempo aus Leistung und Steigung, der Trainer stellt die Steigung ein ----------
+  const LEAD = 60;                                            // Anlauf vor der Startlinie in Metern
+  function vrPos(seg, d) {
+    if (d >= 0) { const x = Math.min(seg.total, d); return [KP.interp(seg.d, seg.lat, x), KP.interp(seg.d, seg.lon, x)]; }
+    let j = 1; while (j < seg.d.length - 1 && seg.d[j] < 5) j++;
+    const f = d / seg.d[j]; return [seg.lat[0] + (seg.lat[j] - seg.lat[0]) * f, seg.lon[0] + (seg.lon[j] - seg.lon[0]) * f];
+  }
+  function vrStart(seg) {
+    if (!indoor) { toast("Zuerst im Training „Auf der Rolle fahren“ einschalten."); return false; }
+    if (window.__train && window.__train.run && window.__train.run()) { toast("Erst das laufende Training beenden."); return false; }
+    Object.assign(VR, { on: true, seg, d: -LEAD, v: 0, done: false }); S.state = 0; S.seg = seg; S.prevAlong = null; seg._pk = seg._info = null;
+    if (!rec.on) recToggle(); rec.title = "Rolle: " + seg.name;
+    autoSw = false; show("ride"); say(`${seg.name}. Anrollen, die Startlinie kommt in ${LEAD} Metern`);
+    return true;
+  }
+  function vrStop() { VR.on = false; VR.seg = null; fix = null; vPrev = null; S.state = 0; S.seg = null; S.prevAlong = null; if (window.__train && window.__train.slope) window.__train.slope(null); }
+  function vrTick(now, p) {
+    const seg = VR.seg;
+    if (VR.done && S.state !== 2) { vrStop(); vS = 0; return; }
+    const g = VR.d < 0 || VR.d >= seg.total ? 0 : KP.sectionAt(seg, VR.d).g, r = rider(), m = r.mass, k = 0.5 * 1.2 * r.cda;
+    const F = (p == null ? 0 : p) * r.eta / Math.max(VR.v, 1.5) - k * VR.v * VR.v - r.crr * m * 9.81 - m * 9.81 * g;
+    VR.v = Math.max(0, Math.min(25, VR.v + F / m)); if ((p == null || p < 15) && VR.v < 0.6) VR.v = 0;
+    VR.d += VR.v; VR.g = g;
+    const q = vrPos(seg, VR.d); fix = { lat: q[0], lon: q[1], v: VR.v, t: now, acc: 3, virtual: true }; vS = VR.v; vPrev = vS;
+    if (window.__train && window.__train.slope) window.__train.slope(VR.done ? 0 : g * 100);
+  }
+  // Strecke aus einer eigenen Fahrt: die ersten Kilometer mit Höhen aus dem Geländemodell; Zielzeit = 90 % der FTP auf der Rolle
+  async function rideCourse(h, maxM) {
+    const all = decodePoly(h[0]), cut = []; let d = 0;
+    for (let i = 0; i < all.length; i++) { if (i) d += KP.haversine(all[i - 1][0], all[i - 1][1], all[i][0], all[i][1]); cut.push(all[i]); if (d >= (maxM || 5000)) break; }
+    if (cut.length < 3 || d < 500) return null;
+    const pts = await withElevation(cut, {}); if (!pts) return null;
+    const seg = KP.buildSegment({ id: "ride:" + h[1], name: `${h[1]} · erste ${(d / 1000).toFixed(1).replace(".", ",")} km`, kom: 600, pts }), f = (+cfg.ftp || 250) * (store.get("kp_inpct", 93) / 100);
+    seg.kom = Math.max(30, Math.round(KP.simulate(0.9 * f, seg, 0, 5, rider(), { tc: 18, pr: 1013, ws: 0, wd: 0 }))); seg.course = true;
+    return seg;
+  }
+  function setIndoor(on) { indoor = !!on; if (!indoor && VR.on) vrStop(); store.set("kp_indoor", indoor); vInd = 0; if (indoor) stopGps(); else startGps(); }
   function feedPower(w, rpm) { const now = Date.now(); bleBuf.push([now, w]); bleBuf = bleBuf.filter((x) => now - x[0] <= 3000);
     blePower = bleBuf.reduce((a, x) => a + x[1], 0) / bleBuf.length; bleAt = nowFn(); if (rpm != null) { cad = rpm; cadAt = now; } }
   function tick() {
@@ -502,7 +540,8 @@
       accS = 0.7 * accS + 0.3 * acc;
       vPrev = vS;
     } else { vS = 0; vPrev = null; }
-    if (indoor) { vS = 0.7 * vInd + 0.3 * flatSpeed(live(blePower, bleAt, now)); vInd = vS < 0.05 ? 0 : vS; vS = vInd; }
+    if (indoor && VR.on) vrTick(now, live(blePower, bleAt, now));
+    else if (indoor) { vS = 0.7 * vInd + 0.3 * flatSpeed(live(blePower, bleAt, now)); vInd = vS < 0.05 ? 0 : vS; vS = vInd; }
     // jeder Schritt für sich: ein Fehler in einem Teil hält die übrigen nicht an
     safe("Aufzeichnung", () => recStep(now, fresh));
     safe("KOM-Suche", () => { if (autoDue()) autoRound().catch((e) => { A.busy = false; A.pause = Date.now() + 60000; logErr("KOM-Suche", e); }); });
@@ -705,7 +744,7 @@
   function komTick() {
     const now = nowFn(), r = rider(), e = env();
     const out = { target: null, sub: "", ist: null, delta: null, rest: null, status: "", name: "KOM Pacer", ratio: null };
-    if (!segs.length) { out.status = autoStatus() || (fix ? "Kein Segment geladen – Menü öffnen" : "Warte auf GPS …"); return render(out, e); }
+    if (!segs.length && !VR.on) { out.status = autoStatus() || (fix ? "Kein Segment geladen – Menü öffnen" : "Warte auf GPS …"); return render(out, e); }
     if (!fix || now - fix.t > 6000) {
       out.status = fix ? "GPS-Signal verloren …" : "Warte auf GPS …";
       if (!fix) { S.seg = S.seg || segs[0]; out.name = S.seg.name; return render(out, e); }
@@ -722,6 +761,7 @@
         const rk = d < 300 || hdg == null || vS < 2 ? d : d * (1 + 0.75 * (1 - Math.cos((KP.bearing(fix.lat, fix.lon, s.lat[0], s.lon[0]) - hdg) * RAD)));
         if (rk < br) { br = rk; bd = d; best = s; }
       }
+      if (VR.on) { best = VR.seg; bd = KP.haversine(fix.lat, fix.lon, best.lat[0], best.lon[0]); }
       if (best !== S.seg) { S.seg = best; S.prevAlong = null; }
       const seg = plan(S.seg, r, e), rel = KP.lineRel(seg, fix.lat, fix.lon, false);
       S.toStart = bd;
@@ -778,7 +818,7 @@
         if (tight && rs.pct < 35 && S.resSaid !== S.t0 && goal - el > 8) { S.resSaid = S.t0; say("Reserve wird knapp. Gleichmäßig bleiben"); } }
       out.delta = el - planTimeAt(S.prog);
       out.rest = seg.total - S.prog;
-      if (S.spT0 !== S.t0) { S.spT0 = S.t0; S.sp = []; S.pwS = 0; S.pwN = 0; S.tr = { d: [], w: [] }; S.ghost = bestTrace(seg.id); }
+      if (S.spT0 !== S.t0) { S.spT0 = S.t0; S.sp = []; S.pwS = 0; S.pwN = 0; S.tr = { d: [], w: [] }; S.ghost = VR.on ? bestTrace("v:" + seg.id) || bestTrace(seg.id) : bestTrace(seg.id); }
       while (S.tr.d.length < Math.floor(el / 2) && S.tr.d.length < 900) { S.tr.d.push(Math.round(S.prog)); S.tr.w.push(blePower != null && now - bleAt < 5000 ? Math.round(blePower) : null); }
       // Geist: der eigene beste Versuch, sonst der KOM-Plan. Abstand in Metern und Sekunden (+ = du liegst vorn)
       const gh = S.ghost, gd = gh ? trD(gh, el) : KP.interp(S.plan.t, S.plan.d, el);
@@ -802,11 +842,14 @@
       if (!fin && S.prog >= seg.total && end.dist > 60) fin = true;
       if (fin) { S.state = 2; S.endAt = now; S.result = tEnd;
         const df = tEnd - seg.kom, sec = Math.abs(df) < 10 ? Math.abs(df).toFixed(1).replace(".", ",") : String(Math.round(Math.abs(df)));
-        say(df < 0 ? `Geschafft. ${sec} Sekunden unter der Bestzeit` : `Segment beendet. ${sec} Sekunden über der Bestzeit`);
-        const cmp = addTry(seg, tEnd, S.sp, S.pwN ? Math.round(S.pwS / S.pwN) : null); toast(cmp);
-        S.tr.d.push(Math.round(seg.total)); S.tr.w.push(blePower != null && now - bleAt < 5000 ? Math.round(blePower) : null); saveTrace(seg.id, tEnd, S.tr);
+        const virt = VR.on && VR.seg === seg, what = seg.course ? "Zielzeit" : "Bestzeit";
+        say(df < 0 ? `Geschafft. ${sec} Sekunden unter der ${what}` : `${seg.course ? "Strecke" : "Segment"} beendet. ${sec} Sekunden über der ${what}`);
+        if (virt) { VR.done = true; S.tr.d.push(Math.round(seg.total)); S.tr.w.push(null); const old = bestTrace("v:" + seg.id); saveTrace("v:" + seg.id, tEnd, S.tr);
+          toast(`Auf der Rolle: ${fmt(tEnd)} – ${sec} s ${df < 0 ? "unter" : "über"} der ${what}` + (old ? (tEnd < old.t ? `, ${(old.t - tEnd).toFixed(1).replace(".", ",")} s schneller als dein bester Rollen-Versuch.` : `, ${(tEnd - old.t).toFixed(1).replace(".", ",")} s langsamer als dein bester Rollen-Versuch.`) : ".") + (seg.course ? "" : " Das zählt nicht für Strava.")); }
+        const cmp = virt ? "" : addTry(seg, tEnd, S.sp, S.pwN ? Math.round(S.pwS / S.pwN) : null); if (!virt) toast(cmp);
+        if (!virt) { S.tr.d.push(Math.round(seg.total)); S.tr.w.push(blePower != null && now - bleAt < 5000 ? Math.round(blePower) : null); saveTrace(seg.id, tEnd, S.tr); }
         if (curView === "ride") renderKomCan();
-        if (rec.on || rec.samples.length) { (rec.efforts = rec.efforts || []).push({ id: seg.id, name: seg.name, t: +tEnd.toFixed(1), kom: seg.kom, cmp }); if (rec.efforts.length > 30) rec.efforts.shift(); } }
+        if (!virt && (rec.on || rec.samples.length)) { (rec.efforts = rec.efforts || []).push({ id: seg.id, name: seg.name, t: +tEnd.toFixed(1), kom: seg.kom, cmp }); if (rec.efforts.length > 30) rec.efforts.shift(); } }
       else if (el > 2 * seg.kom + 60) { S.state = 0; S.prevAlong = null; }
     }
 
@@ -863,6 +906,7 @@
       put("sbR", bar.own ? (m < 2 ? `Gleichauf mit ${bar.who}` : `${m} m ${bar.gm > 0 ? "vor" : "hinter"} ${bar.who}`) : (m < 2 ? "Gleichauf mit dem KOM" : `${m} m ${bar.gm > 0 ? "vor" : "hinter"} dem KOM`));
       sb.setAttribute("aria-label", $("sbL").textContent + ", " + $("sbR").textContent);
     }
+    $("vrEnd").style.display = VR.on ? "" : "none";
     renderKomCard(o);
     const st = $("status");
     st.textContent = o.status || "";
@@ -1457,12 +1501,15 @@
   }, { passive: true });
   // Kurze Betonung, wenn sich etwas Wichtiges ändert (Zielwert, Modus) – läuft als CSS-Animation, kostet keinen Dauerstrom
   function pulse(el) { if (!el) return; el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop"); }
+  $("vrEnd").onclick = () => { vrStop(); toast("Nachfahren beendet."); };
   $("spdBox").onclick = () => setPage(dPage === 1 ? 2 : 1);
   [0, 1, 2, 3, 4, 5].forEach((i) => { const sel = $("pg" + i); for (const k in PGF) { const o = document.createElement("option"); o.value = k; o.textContent = PGF[k]; sel.append(o); } sel.value = pg2[i];
     sel.onchange = () => { pg2[i] = sel.value; store.set("kp_pg2", pg2); setPage(dPage); }; });
   setPage(dPage);
   const setGroup = (on) => { store.set("kp_grp", on ? dayNow() : ""); for (const x of segs) { x._info = x._deep = x._brief = null; } replan(); $("grp").checked = group(); renderKomCan(); if (window.__nav && window.__nav.drawSegments) window.__nav.drawSegments(); };
   $("grp").checked = group(); $("grp").onchange = () => setGroup($("grp").checked);
-  window.__kp = { setPage, page: () => dPage, pg2: () => pg2, reps: () => reps, makeReport, finishRide, tryCompare, pcActs: () => pc.acts, PC_DUR, heat: () => store.get("kp_heat", []), decodePoly, withElevation, env, segInfo, rider, group, setGroup, segTactic, traces: () => traces, saveTrace, bestTrace, pwHist, segDeep, reserve, cpModel, checkUpdate, curve2, tryInfo, addTry, komCan, renderKomCan, tries: () => tries, fav: () => fav, rideSummary, said, backupData, restore, bestDays, komRound, stravaGet, pulse, bleWhy, indoor: () => indoor, setIndoor, feedPower, onPower, powerCap, powerCurve, bestPowers, segBrief, awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
+  // nur für die Prüfungen: n Sekunden im Zeitraffer durchrechnen
+  function ff(n) { const real = nowFn; let t = real(); nowFn = () => t; for (let i = 0; i < n; i++) { t += 1000; if (blePower != null) bleAt = t; tick(); } nowFn = real; if (blePower != null) bleAt = Date.now(); if (fix && fix.virtual) fix.t = Date.now(); if (S.state === 2) S.endAt = Date.now(); }
+  window.__kp = { ff, VR, vrStart, vrStop, rideCourse, setPage, page: () => dPage, pg2: () => pg2, reps: () => reps, makeReport, finishRide, tryCompare, pcActs: () => pc.acts, PC_DUR, heat: () => store.get("kp_heat", []), decodePoly, withElevation, env, segInfo, rider, group, setGroup, segTactic, traces: () => traces, saveTrace, bestTrace, pwHist, segDeep, reserve, cpModel, checkUpdate, curve2, tryInfo, addTry, komCan, renderKomCan, tries: () => tries, fav: () => fav, rideSummary, said, backupData, restore, bestDays, komRound, stravaGet, pulse, bleWhy, indoor: () => indoor, setIndoor, feedPower, onPower, powerCap, powerCurve, bestPowers, segBrief, awake, view: () => curView, idx: () => idx, toast, logErr, errors: () => errLog, S, tick, onFix, segs: () => segs, onSegs: (f) => segHooks.push(f), auto: () => A, rec: () => rec, tcx, hooks, cfg: () => cfg, recToggle, discardRide, renderRecButtons, exportRide, hr: () => live(hr, hrAt, Date.now()), fix: () => fix, speed: () => vS, now: () => nowFn(),
     power: () => live(blePower, bleAt, nowFn()), store, show };
 })();

@@ -107,7 +107,11 @@
         if (best) { const t = document.createElement("div"); t.className = "note"; t.textContent = `Am leichtesten: ${best.label} mit ${best.need} W (${best.pct} % deiner Leistung). Wind in m/s entlang des Segments; Vorhersagen über drei Tage hinaus sind unsicher.`; days.append(t); }
       } catch (e) { bd.disabled = false; bd.textContent = "Vorhersage nicht verfügbar – erneut versuchen"; }
     };
-    const go = el("button", "", "Zum Start navigieren");
+    // Rolle: das Segment drinnen nachfahren oder ein Training daraus bauen
+    const acts = el("div", "segActs", "");
+    if (kp.indoor()) { const v = document.createElement("button"); v.textContent = "Auf der Rolle nachfahren"; v.onclick = () => { hideSeg(); kp.vrStart(seg); }; acts.append(v); }
+    const tb = document.createElement("button"); tb.textContent = "Training dafür anlegen"; tb.onclick = () => { const w = window.__train.fromSegment(seg); hideSeg(); kp.toast(`„${w.name}“ steht im Training unter „Eigene Trainings“.`); }; acts.append(tb);
+    const go = el("button", "navGo", "Zum Start navigieren");
     go.onclick = () => { hideSeg(); navigateTo({ name: "Start: " + b.name, lat: b.lat, lon: b.lon }); };
     box.style.display = "block";
     // gewähltes Segment hervorheben
@@ -128,7 +132,7 @@
     r.segs.forEach((c, i) => { const d = document.createElement("div"), a = document.createElement("span"), w = document.createElement("span"), n = document.createElement("b");
       d.className = "day"; a.textContent = `${i + 1}. ${c.b.name}`; w.textContent = `${c.b.len} · ${c.b.wind}`; n.textContent = `${c.b.need} W`; d.append(a, w, n); list.append(d); });
     const msg = el("div", "note", "Die Runde führt zu jedem Start, über das Segment und zurück zu deinem Standort.");
-    const go = el("button", "", "Runde starten");
+    const go = el("button", "navGo", "Runde starten");
     go.onclick = async () => {
       go.disabled = true; go.textContent = "Route wird berechnet …";
       const pts = [r.from]; for (const c of r.segs) { const s = c.seg, L = s.lat.length - 1, m = L >> 1; pts.push({ lat: s.lat[0], lon: s.lon[0] }, { lat: s.lat[m], lon: s.lon[m] }, { lat: s.lat[L], lon: s.lon[L] }); }
@@ -259,7 +263,7 @@
     const list = kp.heat();
     if (!list.length) { kp.toast(kp.stravaOn && !kp.stravaOn() ? "Für „Meine Fahrten“ zuerst Strava im Menü verbinden." : "Noch keine Fahrten aus Strava geladen – das kommt nach der nächsten Fahrt oder beim nächsten Start von selbst."); return 0; }
     const rnd = L.canvas({ padding: 0.3 }); heatLayer = L.layerGroup().addTo(map);
-    for (const str of list) { const pts = kp.decodePoly(str); if (pts.length > 1) L.polyline(pts, { renderer: rnd, color: "#ff3b30", weight: 3, opacity: 0.28, interactive: false }).addTo(heatLayer); }
+    for (const h of list) { const pts = kp.decodePoly(Array.isArray(h) ? h[0] : h); if (pts.length > 1) L.polyline(pts, { renderer: rnd, color: "#ff3b30", weight: 3, opacity: 0.28, interactive: false }).addTo(heatLayer); }
     $("heatBtn").classList.add("on");
     const fresh = kp.segs().filter((s) => !(s.pr > 0) && !(kp.tries()[s.id] || []).length).length;
     kp.toast(`${list.length} Fahrten eingeblendet.` + (fresh ? ` ${fresh} geladene${fresh === 1 ? "s Segment hast" : " Segmente hast"} du noch nie probiert.` : ""));

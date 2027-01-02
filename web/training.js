@@ -206,6 +206,25 @@
     }
     return box;
   }
+  // Ablauf einer Einheit als Liste: Farbe = Zone, dazu Dauer, Watt und Zonenname; Wiederholungen werden zusammengefasst
+  const ZN = ["Z1 · Erholung", "Z2 · Grundlage", "Z3 · Tempo", "Z4 · Schwelle", "Z5 · VO2max", "Z6 · Anaerob"];
+  const zoneOf = (st) => { if (st.free) return { c: "#d1d1d6", n: st.n ? st.n.replace(/ –.*/, "") : "frei" }; const fr = ((st.a + st.b) / 2) / (st.abs ? ftp() : 1), i = ZONE.findIndex((z) => fr < z[0]); return { c: ZONE[i][1], n: ZN[i] }; };
+  const same = (a, b) => a && b && a.dur === b.dur && a.a === b.a && a.b === b.b && !!a.free === !!b.free && !!a.ramp === !!b.ramp;
+  function stepRow(st, lead, pre) {
+    const z = zoneOf(st), r = document.createElement("div"); r.className = "stp"; r.style.borderLeftColor = z.c;
+    const a = document.createElement("b"); a.textContent = lead; const m = document.createElement("em"); m.textContent = (pre || "") + durT(st.dur) + " · " + label(st);
+    const n = document.createElement("span"); n.textContent = z.n; r.append(a, m, n); return r;
+  }
+  function stepList(w) {
+    const box = document.createElement("div"); box.className = "steps"; const S = w.steps; let t = 0;
+    for (let i = 0; i < S.length;) {
+      let k = 1; while (same(S[i], S[i + 2 * k]) && same(S[i + 1], S[i + 2 * k + 1])) k++;
+      const at = "ab " + (t >= 3600 ? hrs(t) : Math.round(t / 60) + "′");
+      if (k >= 2) { box.append(stepRow(S[i], at, k + "× "), stepRow(S[i + 1], "", "dazwischen ")); for (let j = 0; j < 2 * k; j++) t += S[i + j].dur; i += 2 * k; }
+      else { box.append(stepRow(S[i], at)); t += S[i].dur; i++; }
+    }
+    return box;
+  }
   function card(w0, td, big) {
     const w = eff(w0);
     const c = document.createElement("div"); c.className = "wk card" + (w.date === td && !w.done ? " today" : "") + (w.done ? " done" : "") + (big ? " big" : "");
@@ -226,6 +245,8 @@
     if (w.why && !big) { n.onclick = () => { const o = c.querySelector(".why"); if (o) o.remove(); else { const y = document.createElement("p"); y.className = "why"; y.textContent = w.why; top.after(y); } }; }
     if (w.why && big) { const y = document.createElement("p"); y.className = "why"; y.textContent = w.why; c.append(y); }
     c.append(profile(w));
+    const tg = document.createElement("button"); tg.className = "stpBtn"; const sl = () => { const o = c.querySelector(".steps"); if (o) { o.remove(); tg.textContent = "Ablauf ansehen"; } else { c.append(stepList(w)); tg.textContent = "Ablauf ausblenden"; } };
+    tg.textContent = "Ablauf ansehen"; tg.onclick = sl; c.append(tg); if (big) sl();
     return c;
   }
   // ---------- Strava-Abgleich, Formkurve und Vorschläge ----------
@@ -555,6 +576,7 @@
     const t2 = completed && run.tn >= 100 && run.tn < 600 ? Math.round((run.ts / run.tn) / (roll ? inPct / 100 : 1)) : 0;
     run = null; kp.store.set("kp_run", null); T.at = 0; ergSet(null);
     render(); renderList();
+    if (w && completed && window.__strava) setTimeout(() => window.__strava.sessionDone(), 1500);       // fertige Einheit geht von selbst zu Strava
     if (w && completed) msg(`„${w.name}“ erledigt.` + (w.result ? ` Ø ${w.result.avg} W bei Ziel ${w.result.target} W.` : ""), "ok");
     const fb = $("ftpSet");
     if (test > 80 && test < 600) { msg(`FTP-Test geschafft: Ø ${Math.round(raw / 0.95)} W über 20 Minuten → neue FTP ${test} W` + (roll ? ` (auf der Rolle ${Math.round(raw)} W, umgerechnet mit ${inPct} %)` : "") + `, bisher ${ftpOut()} W.`, "ok");
@@ -653,12 +675,25 @@
     $("wkName").textContent = w.name;
     $("wkTarget").textContent = tg == null ? "frei" : tg;
     if (render.i !== run.i || render.id !== run.id) { render.i = run.i; render.id = run.id; kp.pulse($("wkTargetBox")); }
-    $("wkStep").textContent = (run.paused ? "Pausiert · " : "") + `Abschnitt ${run.i + 1} von ${w.steps.length}` + (s.n ? " · " + s.n : "");
+    $("wkStep").textContent = (run.paused ? "Pausiert · " : "") + `Abschnitt ${run.i + 1} von ${w.steps.length}` + (s.n ? " · " + s.n : render.zn && render.i === run.i ? " · " + render.zn : "");
     $("wkIst").textContent = p == null ? "–" : Math.round(p);
     $("wkLeft").textContent = mmss(s.dur - run.t);
     $("wkTotal").textContent = mmss(w.steps.slice(run.i).reduce((a, x) => a + x.dur, 0) - run.t);
     $("wkNext").textContent = nx ? `Danach: ${mmss(nx.dur)} · ${label(nx)}` : "Letzter Abschnitt";
     $("wkPause").textContent = run.paused ? "Weiter" : "Pause";
+    // Vorschau: Verlauf der ganzen Einheit mit Marke, darunter die nächsten drei Abschnitte mit Zeit bis dahin, Dauer, Watt und Zone
+    const key = run.id + "|" + run.i + "|" + w.steps.length + "|" + ftp(), T = total(w), before = w.steps.slice(0, run.i).reduce((a, x) => a + x.dur, 0);
+    if (render.key !== key) {
+      render.key = key;
+      const pb = $("wkProf"); pb.textContent = ""; pb.append(...profile(w).childNodes);
+      const up = $("wkUp"); up.textContent = "";
+      w.steps.slice(run.i + 1, run.i + 4).forEach((x) => up.append(stepRow(x, "")));
+      if (!up.childNodes.length) { const e = document.createElement("div"); e.className = "stp last"; e.textContent = "Letzter Abschnitt"; up.append(e); }
+      $("wkStep").style.setProperty("--zc", zoneOf(s).c); render.zn = zoneOf(s).n;
+    }
+    $("wkPos").style.left = Math.min(100, (before + run.t) / T * 100) + "%";
+    let wait = s.dur - run.t;
+    $("wkUp").querySelectorAll(".stp:not(.last) b").forEach((b, k) => { b.textContent = "in " + mmss(wait); wait += w.steps[run.i + 1 + k].dur; });
     const nd = $("wkNeedle");
     nd.style.display = tg == null || p == null ? "none" : "block";
     if (tg && p != null) nd.style.left = Math.max(0, Math.min(1, (p / tg - 0.8) / 0.4)) * 100 + "%";
@@ -699,5 +734,5 @@
   if (run) run.paused = true;       // nach Neuladen: pausiert fortsetzen
   renderList(); render();
   kp.awake.push(() => !!run && !run.paused);
-  window.__train = { eff, p2: () => p2, sync, match, form, advice: () => advice(today()), acts: () => acts, stats, easeBefore, tsb: tsbNow, forecast, weekLoads, renderAna, erg: () => T, ergMatch, ergK: () => M.k, parseText, parseZwo, add, start, tp: () => tp, plan: () => plan, run: () => run, watts };
+  window.__train = { stepList, eff, p2: () => p2, sync, match, form, advice: () => advice(today()), acts: () => acts, stats, easeBefore, tsb: tsbNow, forecast, weekLoads, renderAna, erg: () => T, ergMatch, ergK: () => M.k, parseText, parseZwo, add, start, tp: () => tp, plan: () => plan, run: () => run, watts };
 })();

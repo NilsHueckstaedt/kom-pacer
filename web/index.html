@@ -221,10 +221,18 @@
   #planMsg:empty { display:none; }
   .prof { display:flex; align-items:flex-end; height:44px; gap:1px; margin-top:12px; }
   .prof i { display:block; min-width:1px; border-radius:3px 3px 0 0; }
+  .stp { display:flex; align-items:baseline; gap:10px; padding:5px 0 5px 10px; margin-top:4px; border-left:6px solid var(--line); border-radius:3px; font-size:14px; }
+  .stp > b { flex:0 0 56px; font-size:14px !important; line-height:inherit; font-weight:400 !important; white-space:nowrap; letter-spacing:0 !important; color:var(--dim); font-variant-numeric:tabular-nums; } .stp em { font-style:normal; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .stp span { flex:1; min-width:0; text-align:right; color:var(--dim); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .stp.last { color:var(--dim); }
+  .steps { margin-top:8px; } .stpBtn { display:block; margin:10px auto 0; padding:8px 14px; min-height:36px; border:0; background:none; color:var(--accent); font:inherit; font-size:14px; }
+  #wkProfBox { position:relative; margin:10px 0 0; } #wkProf { height:30px; margin-top:0; } #wkProf i { animation:none; }
+  #wkPos { position:absolute; top:-3px; bottom:-3px; width:3px; margin-left:-1px; border-radius:2px; background:var(--fg); box-shadow:0 0 0 1.5px var(--bg); }
+  #wkUp { margin:6px 0 8px; } #wkNext { display:none !important; }
   #wkName { font-size:19px; font-weight:600; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-height:26px; }
   #wkTargetBox { flex:1 1 auto; display:flex; flex-direction:column; justify-content:center; align-items:center; min-height:0; margin:8px 0; }
-  #wkTarget { font-size:min(38vw, 26vh); line-height:.95; font-weight:700; font-variant-numeric:tabular-nums; letter-spacing:-.03em; }
+  #wkTarget { font-size:min(34vw, 17vh); line-height:.95; font-weight:700; font-variant-numeric:tabular-nums; letter-spacing:-.03em; }
   #wkStep { color:var(--dim); font-size:17px; font-weight:600; min-height:22px; text-align:center; }
+  #wkStep::before { content:""; display:inline-block; width:12px; height:12px; margin-right:7px; border-radius:50%; background:var(--zc, transparent); }
   #wkRow { display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; text-align:center; }
   #wkRow > div { padding:10px 2px; }
   #wkRow .v { font-size:30px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.1; }
@@ -724,6 +732,8 @@
       <div class="card"><div class="v" id="wkLeft">–</div><div class="lbl">Abschnitt</div></div>
       <div class="card"><div class="v" id="wkTotal">–</div><div class="lbl">Gesamt Rest</div></div>
     </div>
+    <div id="wkProfBox" aria-hidden="true"><div id="wkProf" class="prof"></div><i id="wkPos"></i></div>
+    <div id="wkUp" aria-label="Nächste Abschnitte"></div>
     <div id="wkNext"></div>
     <div id="wkBtns"><button id="wkPause">Pause</button><button id="wkSkip">Weiter ›</button><button id="wkStop">Beenden</button></div>
   </div>
@@ -775,7 +785,8 @@
       <button class="btn primary" id="stConnect">Mit Strava verbinden</button>
     </div>
     <button class="btn primary" id="stUpload" style="display:none">Fahrt zu Strava hochladen</button>
-    <label class="switch" id="stAutoRow" style="margin-top:14px;display:none">Nach „Fahrt speichern“ automatisch hochladen <input type="checkbox" id="stAuto"></label>
+    <label class="switch" id="stAutoRow" style="margin-top:14px;display:none">Fahrten automatisch zu Strava hochladen <input type="checkbox" id="stAuto"></label>
+    <p class="hint" id="stAutoHint" style="display:none">Eine fertige Einheit auf der Rolle geht sofort zu Strava, eine Fahrt draußen 30 Minuten nach „Pause“ oder wenn du „Zu Strava hochladen“ tippst. Ohne Netz wird es nachgeholt.</p>
     <button class="btn danger" id="stDisconnect" style="display:none">Strava trennen</button>
     <button class="btn" id="stCheck">Strava-Verbindung prüfen</button>
     <p class="hint" id="stCheckOut" style="white-space:pre-wrap; word-break:break-word"></p>

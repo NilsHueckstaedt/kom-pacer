@@ -75,6 +75,9 @@ Jede Anforderung hat eine Nummer; die Tests in `web/tests/e2e.js` nennen die Num
 | F63 | Karte während der Fahrt: Segmente nach Machbarkeit gefärbt (grün, orange, grau), gemerkte mit Stern; Hinweis auf den nächsten KOM mit Entfernung und nötiger Leistung, sobald er näher als 1,5 km ist | „Auch was einen Unterschied von der Datendarstellung und der Karte während der Fahrt macht“ |
 | F64 | Daten-Reiter zeigt zusätzlich gewichtete Leistung (NP), Arbeit in kJ und Ø Puls | wie F63 |
 | F65 | Mehr Vergangenheit für die KOMs: die letzten 200 Fahrten liefern Segmente, geladen werden bis zu 120 Segmente im Umkreis von 15 km; je Segment steht die eigene Strava-Bestzeit mit Zahl der Versuche und Abstand zum KOM, eigene KOMs erscheinen nicht mehr unter den machbaren | „die App soll mehr vergangene Fahrten und Segmente bei den KOMs berücksichtigen“ |
+| F66 | Automatisch zu Strava hochladen: eine fertige Einheit auf der Rolle sofort, eine Fahrt draußen 30 Minuten nach „Pause“ ohne Weiterfahren; ohne Netz wird es nachgeholt; abschaltbar im Menü | „Auto Upload für Strava einbauen“ |
+| F67 | Auf der Rolle zählen Fahrzeit und Strecke nach der echten vergangenen Zeit, auch wenn die App im Hintergrund seltener zum Zug kommt | „ging die 1. Einheit nur 47 Minuten obwohl da was von 65 stand“ |
+| F68 | Vorschau der Trainingseinheiten: vorab der Ablauf als Liste (Zeitpunkt, Dauer, Watt, Zone in Farbe, Wiederholungen zusammengefasst); während der Einheit der Verlauf mit Marke und die nächsten drei Abschnitte mit Zeit bis dahin | „Eine Vorschau für die Trainingseinheiten wäre cool sowohl im Vorhinein, als auch während der Einheit“ |
 
 ### Nicht funktional
 
@@ -195,6 +198,9 @@ nachgebildeten Bluetooth-Sensoren und nachgebildeten Diensten. Mit `--online` zu
 | F63 | ja, in der Fahrsimulation | Lesbarkeit der Farben auf der echten Karte in der Sonne |
 | F64 | ja, in der Fahrsimulation | – |
 | F65 | nur die Anzeige der Bestzeit mit nachgebildeten Werten | das Einlesen der Bestzeit und der 200 Fahrten aus dem echten Strava, Speicherbedarf bei 120 Segmenten |
+| F66 | ja, mit nachgebildetem Strava | der Ablauf mit dem echten Strava, besonders wenn die App während der 30 Minuten im Hintergrund liegt |
+| F67 | ja, mit künstlich verspätetem Takt | ob das die 47 statt 65 Minuten am echten iPhone erklärt |
+| F68 | ja | Lesbarkeit auf dem Rad aus einem Meter Abstand |
 | N3, N5 | ja | – |
 | N7, N8 | ja | Offline-Start auf dem iPhone (Safari und Home-Bildschirm) |
 | N9 | nein (nur über die übrigen Tests abgesichert) | tatsächlicher Akkuverbrauch auf dem iPhone |

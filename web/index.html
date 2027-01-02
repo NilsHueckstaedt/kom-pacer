@@ -257,6 +257,16 @@
   #wkName { font-size:19px; font-weight:600; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-height:26px; }
   #wkTargetBox { flex:1 1 auto; display:flex; flex-direction:column; justify-content:center; align-items:center; min-height:0; margin:8px 0; }
   #wkTarget { font-size:min(34vw, 17vh); line-height:.95; font-weight:700; font-variant-numeric:tabular-nums; letter-spacing:-.03em; }
+  #wkTargetBox { cursor:pointer; -webkit-tap-highlight-color:transparent; } #wkGTop, #wkFly, #wkGHint { display:none; }
+  #wkTargetBox.game { display:grid; grid-template-columns:auto 1fr; grid-template-rows:auto minmax(0,1fr) auto auto; align-items:center; justify-items:stretch; padding:10px 14px 10px; } #wkTargetBox.game #wkTLbl { display:none; }
+  #wkTargetBox.game #wkTarget { grid-area:1/1; font-size:44px; line-height:1; white-space:nowrap; } #wkTargetBox.game #wkTarget::after { content:" W Ziel"; font-size:15px; font-weight:400; letter-spacing:0; color:var(--dim); }
+  #wkTargetBox.game #wkGTop { grid-area:1/2; display:flex; flex-direction:column; align-items:flex-end; font-size:14px; line-height:1.25; color:var(--dim); white-space:nowrap; } #wkGTop b { font-size:20px; font-weight:700; color:var(--fg); font-variant-numeric:tabular-nums; }
+  #wkGMul { font-style:normal; font-weight:700; margin-left:4px; } #wkGMul.hot { color:var(--accent); }
+  #wkTargetBox.game #wkFly { grid-area:2/1/3/3; display:block; width:100%; height:100%; min-height:70px; margin:6px 0; overflow:hidden; border-radius:10px; background:var(--fill); }
+  #wkFly .tun { opacity:.45; } #wkFly .coin { fill:var(--fg); opacity:.55; } #wkFly .trail { fill:none; stroke:var(--fg); stroke-width:2.5; stroke-linejoin:round; stroke-linecap:round; opacity:.7; } #wkFly .nowl { stroke:var(--line); stroke-width:1; }
+  #wkFlyDot { fill:var(--grn); stroke:var(--card); stroke-width:2.5; transition:transform .9s linear; } #wkFlyDot.off { fill:var(--red); }
+  #wkTargetBox.game #wkGHint { grid-area:3/1/4/3; display:block; font-size:15px; font-weight:600; text-align:center; min-height:20px; } #wkTargetBox.game #wkStep { grid-area:4/1/5/3; font-size:14px; min-height:18px; }
+  #wkTargetBox.game + .gauge { display:none; }
   #wkStep { color:var(--dim); font-size:17px; font-weight:600; min-height:22px; text-align:center; }
   #wkStep::before { content:""; display:inline-block; width:12px; height:12px; margin-right:7px; border-radius:50%; background:var(--zc, transparent); }
   #wkRow { display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; text-align:center; }
@@ -792,9 +802,12 @@
   </div>
   <div id="wkBox">
     <div id="wkName"></div>
-    <div id="wkTargetBox" class="card">
-      <div class="lbl">Ziel-Leistung · Watt</div>
+    <div id="wkTargetBox" class="card" role="button" tabindex="0" aria-label="Ziel-Leistung. Tippen wechselt zwischen großer Zahl und Spiel">
+      <div id="wkGTop"><span><b id="wkGPts">0</b> Punkte <i id="wkGMul">×1</i></span><span id="wkGStars"></span></div>
+      <div class="lbl" id="wkTLbl">Ziel-Leistung · Watt</div>
       <div id="wkTarget">–</div>
+      <svg id="wkFly" aria-hidden="true"><line id="wkFlyNow" class="nowl"/><g id="wkFlyG"></g><circle id="wkFlyDot" r="8"/></svg>
+      <div id="wkGHint"></div>
       <div id="wkStep"></div>
     </div>
     <div class="gauge"><i class="r"></i><i class="y"></i><i class="g"></i><i class="b"></i><div id="wkNeedle" class="needle"></div></div>

@@ -706,12 +706,16 @@
       if (run.n) w.result = { avg: Math.round(run.sum / run.n), target: Math.round(run.tsum / run.n) };
       save(); speak("Training geschafft");
     }
+    let gTxt = "";
+    if (w && completed && run.g && run.g.pts > 0) { const e = eff(w, !!run.alt), r = gSum(e, run.g), old = gBest[w.name]; gTxt = ` Spiel: ${r.pts.toLocaleString("de-DE")} Punkte, ${r.st} von ${r.max} Sternen` + (old ? (r.pts > old.pts ? ` – neuer Rekord (bisher ${old.pts.toLocaleString("de-DE")}).` : ` (Rekord ${old.pts.toLocaleString("de-DE")}).`) : ".");
+      if (!old || r.pts > old.pts) { gBest[w.name] = { pts: r.pts, st: r.st, max: r.max }; kp.store.set("kp_game", gBest); } w.game = { pts: r.pts, st: r.st, max: r.max }; save(); }
+    gHist = [];
     const roll = !!(run && run.alt), raw = completed && run.tn >= 600 ? 0.95 * run.ts / run.tn : 0, test = Math.round(roll ? raw / (inPct / 100) : raw);
     const t2 = completed && run.tn >= 100 && run.tn < 600 ? Math.round((run.ts / run.tn) / (roll ? inPct / 100 : 1)) : 0;
     run = null; kp.store.set("kp_run", null); T.at = 0; ergSet(null);
     render(); renderList();
     if (w && completed && window.__strava) setTimeout(() => window.__strava.sessionDone(), 1500);       // fertige Einheit geht von selbst zu Strava
-    if (w && completed) msg(`„${w.name}“ erledigt.` + (w.result ? ` Ø ${w.result.avg} W bei Ziel ${w.result.target} W.` : ""), "ok");
+    if (w && completed) msg(`„${w.name}“ erledigt.` + (w.result ? ` Ø ${w.result.avg} W bei Ziel ${w.result.target} W.` : "") + gTxt, "ok");
     const fb = $("ftpSet");
     if (test > 80 && test < 600) { msg(`FTP-Test geschafft: Ø ${Math.round(raw / 0.95)} W über 20 Minuten → neue FTP ${test} W` + (roll ? ` (auf der Rolle ${Math.round(raw)} W, umgerechnet mit ${inPct} %)` : "") + `, bisher ${ftpOut()} W.`, "ok");
       fb.style.display = ""; fb.textContent = `FTP auf ${test} W setzen`;
@@ -812,6 +816,61 @@
     } catch (e) { hint.textContent = kp.bleWhy(e); }
   }
 
+  // ---------- Spiel zur Einheit: die Vorgaben der Einheit sind der Tunnel; Ablauf und Vorgaben bleiben unberührt ----------
+  // Regelt der Trainer die Watt selbst, zählt die Trittfrequenz (sonst wäre es kein Spiel); ohne Trainer zählt die Leistung.
+  let gameOn = kp.store.get("kp_gameon", true) !== false, gBest = kp.store.get("kp_game", {}), gHist = [];
+  const G_BACK = 15, G_AHEAD = 45, elig = (x) => !x.free && x.dur >= 30;
+  function gBand(mode, x, t) {
+    const tg = watts(x, t); if (tg == null) return null;
+    if (mode === "cad") { const r = tg / ftp(), b = r >= 1.06 ? [90, 105] : r < 0.6 ? [75, 95] : [85, 95]; return { lo: b[0], hi: b[1] }; }
+    const tol = Math.max(12, 0.06 * tg); return { lo: tg - tol, hi: tg + tol };
+  }
+  const gStars = (g, i) => { const n = g.n[i] || 0; if (n < 15) return null; const f = (g.in[i] || 0) / n; return f >= 0.9 ? 3 : f >= 0.75 ? 2 : f >= 0.5 ? 1 : 0; };
+  const gSum = (w, g) => ({ pts: Math.round(g.pts), st: w.steps.reduce((a, x, i) => a + (elig(x) ? gStars(g, i) || 0 : 0), 0), max: 3 * w.steps.filter(elig).length });
+  const starTxt = (n) => "★".repeat(n) + "☆".repeat(3 - n);
+  function gTick(w, x, dt) {
+    const g = run.g || (run.g = { mode: T.on && kp.cadence() != null ? "cad" : "pow", pts: 0, streak: 0, out: 0, in: [], n: [] });
+    const v = g.mode === "cad" ? kp.cadence() : kp.power(), b = gBand(g.mode, x, run.t);
+    gHist.push(v == null ? null : v); if (gHist.length > G_BACK + 1) gHist.shift();
+    g.ok = null;
+    if (!b || v == null || run.t < Math.min(8, x.dur / 4)) return;                 // freie Abschnitte und das Einschwingen nach einem Wechsel zählen nicht
+    g.ok = v >= b.lo && v <= b.hi; g.n[run.i] = (g.n[run.i] || 0) + dt;
+    if (g.ok) { g.out = 0; g.in[run.i] = (g.in[run.i] || 0) + dt; g.streak += dt; g.pts += dt * (1 + Math.min(4, Math.floor(g.streak / 30))); }
+    else { g.out += dt; if (g.out > 3) g.streak = 0; }                               // drei Sekunden Ausrutscher verzeiht die Serie
+  }
+  function gDraw(w, dt) {
+    const g = run.g, box = $("wkTargetBox"); box.classList.toggle("game", gameOn);
+    if (!gameOn || !g) return;
+    const sum = gSum(w, g), x = w.steps[run.i], mult = 1 + Math.min(4, Math.floor(g.streak / 30)), cs = elig(x) ? gStars(g, run.i) : null, rec = gBest[w.name];
+    $("wkGPts").textContent = sum.pts.toLocaleString("de-DE"); $("wkGMul").textContent = "×" + mult; $("wkGMul").className = mult > 1 ? "hot" : "";
+    $("wkGStars").textContent = `${sum.st} von ${sum.max} ★` + (rec ? ` · Rekord ${rec.pts.toLocaleString("de-DE")}` : "");
+    const b0 = gBand(g.mode, x, run.t);
+    $("wkGHint").textContent = run.paused ? "Pausiert" : !b0 ? "Freier Abschnitt – keine Wertung" : (cs != null ? starTxt(cs) + " · " : "") + (run.t < Math.min(8, x.dur / 4) ? "Einschwingen …" : g.mode === "cad" ? `Tritt ${b0.lo}–${b0.hi} halten, die Watt regelt der Trainer` : g.ok === false ? (kp.power() < b0.lo ? "Mehr Druck – zurück in den Tunnel" : "Etwas rausnehmen – zurück in den Tunnel") : "Im Tunnel bleiben");
+    // Fenster: 15 s zurück, 45 s voraus
+    const before = w.steps.slice(0, run.i).reduce((a, q) => a + q.dur, 0), now = before + run.t, tot = total(w), at = (abs) => { let a = 0; for (let i = 0; i < w.steps.length; i++) { if (abs < a + w.steps[i].dur) return [w.steps[i], abs - a, i]; a += w.steps[i].dur; } return null; };
+    const cols = []; let lo = Infinity, hi = -Infinity;
+    for (let k = -G_BACK; k <= G_AHEAD; k++) { const q = now + k < 0 || now + k >= tot ? null : at(now + k), b = q ? gBand(g.mode, q[0], q[1]) : null; cols.push(b ? { k, b, c: zoneOf(q[0]).c, i: q[2] } : null); if (b) { lo = Math.min(lo, b.lo); hi = Math.max(hi, b.hi); } }
+    for (const v of gHist) if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    if (g.mode === "cad") { lo = Math.min(lo, 70); hi = Math.max(hi, 110); }
+    if (!isFinite(lo)) { lo = 0; hi = 100; } const pad = Math.max(10, (hi - lo) * 0.25); lo = Math.max(0, lo - pad); hi += pad;
+    const fly = $("wkFly"), G_W = fly.clientWidth || 300, G_H = fly.clientHeight || 110, G_X = G_W / (G_BACK + G_AHEAD);        // Zeichenfläche in echten Pixeln, damit nichts verzerrt
+    fly.setAttribute("viewBox", `0 0 ${G_W} ${G_H}`); const nl = $("wkFlyNow"); nl.setAttribute("x1", G_BACK * G_X); nl.setAttribute("x2", G_BACK * G_X); nl.setAttribute("y1", 0); nl.setAttribute("y2", G_H);
+    const X = (k) => ((k + G_BACK) * G_X).toFixed(1), Y = (v) => G_H - 10 - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo) * (G_H - 20), grp = $("wkFlyG"); grp.textContent = "";
+    // Tunnel: je Abschnitt eine Fläche in der Farbe der Zone
+    let seg = [];
+    const flush = () => { if (seg.length > 1) grp.append(SVG("path", { d: "M" + seg.map((c) => `${X(c.k)},${Y(c.b.hi).toFixed(1)}`).join("L") + "L" + seg.slice().reverse().map((c) => `${X(c.k)},${Y(c.b.lo).toFixed(1)}`).join("L") + "Z", fill: seg[0].c, class: "tun" })); seg = []; };
+    for (const c of cols) { if (!c || (seg.length && seg[0].i !== c.i)) { const lastC = seg[seg.length - 1]; flush(); if (c && lastC) seg.push(Object.assign({}, lastC, { c: c.c, i: c.i, b: c.b, k: lastC.k })); } if (c) seg.push(c); }
+    flush();
+    // Punkte voraus: alle fünf Sekunden einer in der Tunnelmitte
+    for (const c of cols) if (c && c.k > 0 && Math.round(now + c.k) % 5 === 0) grp.append(SVG("circle", { cx: X(c.k), cy: Y((c.b.lo + c.b.hi) / 2).toFixed(1), r: 3, class: "coin" }));
+    // eigene Spur
+    const tr = gHist.map((v, j) => (v == null ? null : `${X(j - gHist.length + 1)},${Y(v).toFixed(1)}`)).filter(Boolean);
+    if (tr.length > 1) grp.append(SVG("polyline", { points: tr.join(" "), class: "trail" }));
+    const v = gHist[gHist.length - 1], dot = $("wkFlyDot"); dot.style.display = v == null ? "none" : ""; dot.setAttribute("class", g.ok === false ? "off" : "");
+    if (v != null) dot.style.transform = `translate(${X(0)}px, ${Y(v).toFixed(1)}px)`;
+    // gleichmäßiges Gleiten: das Bild steht eine Sekunde „zu weit rechts“ und rutscht in dieser Sekunde an seinen Platz
+    if (dt > 0 && !run.paused) { grp.style.transition = "none"; grp.style.transform = `translateX(${Math.min(G_AHEAD, dt) * G_X}px)`; grp.getBoundingClientRect(); grp.style.transition = "transform 1s linear"; grp.style.transform = "translateX(0)"; }
+  }
   function tick() {
     const now = Date.now(), dt = Math.min(5, (now - last) / 1000) * (window.__wkSpeed || 1);
     last = now;
@@ -824,6 +883,7 @@
       ergSet(ergMatch(tg, p, dt));
       if (tg != null && p != null) { run.sum += p; run.tsum += tg; run.n++; }
       if (s.test && p != null) { run.ts = (run.ts || 0) + p * dt; run.tn = (run.tn || 0) + dt; }
+      gTick(w, s, dt); tick.dt = dt;
       while (run && run.t >= w.steps[run.i].dur) { const over = run.t - w.steps[run.i].dur; if (!next()) return; run.t = over; }
       kp.store.set("kp_run", run);
     }
@@ -856,12 +916,14 @@
     $("wkPos").style.left = Math.min(100, (before + run.t) / T * 100) + "%";
     let wait = s.dur - run.t;
     $("wkUp").querySelectorAll(".stp:not(.last) b").forEach((b, k) => { b.textContent = "in " + mmss(wait); wait += w.steps[run.i + 1 + k].dur; });
+    gDraw(w, tick.dt || 0); tick.dt = 0;
     const nd = $("wkNeedle");
     nd.style.display = tg == null || p == null ? "none" : "block";
     if (tg && p != null) nd.style.left = Math.max(0, Math.min(1, (p / tg - 0.8) / 0.4)) * 100 + "%";
   }
 
   // ---------- Bedienung ----------
+  $("wkTargetBox").onclick = () => { gameOn = !gameOn; kp.store.set("kp_gameon", gameOn); render(); };
   $("planFileBtn").onclick = () => $("planFile").click();
   $("planFile").onchange = async (e) => {
     let n = 0;
@@ -898,5 +960,5 @@
   // Einmal am Tag öffnet die App mit der Tagesübersicht (nur wenn es Plan oder Fahrten gibt und nichts aufgezeichnet wird)
   if (kp.store.get("kp_dayseen", "") !== today() && (tp.length || acts.list.length >= 3) && !kp.rec().on) { kp.store.set("kp_dayseen", today()); const b = document.querySelector('#tabs button[data-v="train"]'); if (b) setTimeout(() => b.click(), 0); }
   kp.awake.push(() => !!run && !run.paused);
-  window.__train = { renderDay: () => renderDay(today()), inOut, loadDayFc, dayFc: () => dayFc, slope, fromSegment, renderVr, renderReports, renderMonth, monthData, indoorRatio, lineChart, stepList, eff, p2: () => p2, sync, match, form, advice: () => advice(today()), acts: () => acts, stats, easeBefore, tsb: tsbNow, forecast, weekLoads, renderAna, erg: () => T, ergMatch, ergK: () => M.k, parseText, parseZwo, add, start, tp: () => tp, plan: () => plan, run: () => run, watts };
+  window.__train = { game: () => ({ on: gameOn, g: run && run.g, best: gBest }), trainer: T, renderDay: () => renderDay(today()), inOut, loadDayFc, dayFc: () => dayFc, slope, fromSegment, renderVr, renderReports, renderMonth, monthData, indoorRatio, lineChart, stepList, eff, p2: () => p2, sync, match, form, advice: () => advice(today()), acts: () => acts, stats, easeBefore, tsb: tsbNow, forecast, weekLoads, renderAna, erg: () => T, ergMatch, ergK: () => M.k, parseText, parseZwo, add, start, tp: () => tp, plan: () => plan, run: () => run, watts };
 })();

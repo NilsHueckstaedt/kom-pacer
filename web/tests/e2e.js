@@ -826,6 +826,8 @@ async function testIndoor(browser) {
   // kurzes eigenes Training: Rampe, frei, Schwelle
   await page.evaluate(() => { const r = __train.parseText("Rolle kurz\nrampe 6s 50-70%\n5s frei\n6s 100%"); __train.add(r.w); __train.start(r.w.id); });
   await page.waitForTimeout(15500);
+  const gc = await page.evaluate(() => ({ mode: __train.game().g && __train.game().g.mode, hint: wkGHint.textContent, cad: Math.round(__kp.cadence()), dot: wkFlyDot.getAttribute("class"), run: !!__train.run() }));
+  check("F91", "Regelt der Trainer die Watt, zählt im Spiel die Trittfrequenz statt der Leistung", gc.run && gc.mode === "cad" && gc.cad === 90 && /Tritt 85–95 halten, die Watt regelt der Trainer/.test(gc.hint) && gc.dot === "", `${gc.cad} U/min · ${gc.hint}`);
   const e = await page.evaluate(() => { const w = __trainer.writes.slice(1), tg = w.filter((x) => x[0] === 5).map((x) => x[1] + 256 * x[2]);
     return { tg, free: w.some((x) => x[0] === 0x11), rec: __kp.rec(), speed: __kp.speed && __kp.speed(), gps: __kp.rec().samples.every((x) => x[1] === null), tcx: __kp.tcx() }; });
   check("F37", "Im Training stellt der Trainer die Ziel-Watt ein (Rampe steigt), bei freien Abschnitten gibt er frei", e.tg.length >= 3 && e.tg[0] >= 116 && e.tg[0] < 135 && e.tg[1] > e.tg[0] && e.tg[e.tg.length - 1] === 233 && e.free, e.tg.join(" → ") + " W" + (e.free ? ", dazwischen frei" : ""));
@@ -1028,8 +1030,24 @@ async function testTraining(browser) {
   const d = await page.evaluate(() => ({ w: __train.plan()[2], msg: planMsg.textContent, title: __kp.rec().title }));
   check("F26", "Nach dem letzten Abschnitt: erledigt, Ø-Leistung gegen Ziel gespeichert", !!d.w.done && d.w.result && d.w.result.avg === 300 && Math.abs(d.w.result.target - 250) <= 15, d.msg);
   check("F26", "Aufzeichnung trägt den Namen des Trainings (für Strava)", d.title === "Test");
+  // ---- Spiel zur Einheit ----
+  await page.fill("#planText", "Spiel\n40s 120%\n40s 80%\n40s frei"); await page.click("#planAdd");
+  await page.evaluate(() => { window.__wkSpeed = 4; __train.start(__train.plan().find((w) => w.name === "Spiel").id); });
+  await page.waitForTimeout(5300);
+  const g1 = await page.evaluate(() => { const g = __train.game(), tb = wkTargetBox.getBoundingClientRect(), fl = wkFly.getBoundingClientRect(); return { on: g.on, mode: g.g.mode, pts: Math.round(g.g.pts), tg: wkTarget.textContent, step: wkStep.textContent, hint: wkGHint.textContent, top: wkGTop.textContent.replace(/\s+/g, " "), tun: wkFlyG.querySelectorAll(".tun").length, coins: wkFlyG.querySelectorAll(".coin").length, trail: !!wkFlyG.querySelector(".trail"), dot: wkFlyDot.getAttribute("class"),
+    fits: fl.height >= 70 && fl.width > 0.8 * tb.width && fl.bottom <= tb.bottom && getComputedStyle(document.querySelector("#wkBox .gauge")).display === "none" && wkBtns.getBoundingClientRect().bottom <= innerHeight + 1 && wkGHint.getBoundingClientRect().bottom <= wkStep.getBoundingClientRect().top + 1 }; });
+  await page.screenshot({ path: path.join(SHOTS, "training-spiel.png") });
+  await page.waitForFunction(() => __train.run() && __train.run().i === 1 && __train.run().t > 20, null, { timeout: 15000 }).catch(() => {});
+  const g2 = await page.evaluate(() => { const g = __train.game().g, o = { tg: wkTarget.textContent, dot: wkFlyDot.getAttribute("class"), hint: wkGHint.textContent, streak: g.streak, in1: g.in[1] || 0 }; wkTargetBox.click(); o.off = !wkTargetBox.classList.contains("game") && getComputedStyle(wkFly).display === "none" && getComputedStyle(wkTLbl).display !== "none"; o.saved = localStorage.getItem("kp_gameon"); wkTargetBox.click(); o.back = wkTargetBox.classList.contains("game"); return o; });
+  await page.waitForFunction(() => __train.run() && __train.run().i === 2, null, { timeout: 15000 }).catch(() => {});
+  await page.waitForTimeout(1200);
+  const g3 = await page.evaluate(() => ({ hint: wkGHint.textContent, tun: wkFlyG.querySelectorAll(".tun").length }));
+  await page.waitForFunction(() => !__train.run(), null, { timeout: 20000 }).catch(() => {});
+  const g4 = await page.evaluate(() => { window.__wkSpeed = 1; const w = __train.plan().find((x) => x.name === "Spiel"); if (__kp.rec().on) __kp.recToggle(); return { msg: planMsg.textContent, best: __train.game().best.Spiel, done: !!w.done, res: w.result, steps: w.steps.map((x) => x.dur).join() }; });
+  check("F91", "Spiel zur Einheit: der Tunnel folgt den Vorgaben, Punkte und Serie zählen nur im Tunnel, das Einschwingen und freie Abschnitte zählen nicht; Tippen schaltet um", g1.on && g1.mode === "pow" && g1.tg === "300" && g1.pts >= 8 && g1.tun >= 2 && g1.coins >= 5 && g1.trail && g1.dot === "" && /Im Tunnel bleiben/.test(g1.hint) && /^ ?\d+ Punkte ×1 ?[03] von 6 ★$/.test(g1.top) && g1.fits && g2.tg === "200" && g2.dot === "off" && /Etwas rausnehmen/.test(g2.hint) && g2.streak === 0 && g2.in1 === 0 && g2.off && g2.saved === "false" && g2.back && /Freier Abschnitt – keine Wertung/.test(g3.hint) && g3.tun <= 1, `${g1.top} · ${g1.hint} · ${g2.hint} · ${g3.hint}`);
+  check("F91", "Die Einheit läuft mit Spiel unverändert durch; am Ende stehen Punkte, Sterne und der Rekord", g4.done && g4.steps === "40,40,40" && g4.res && g4.res.avg === 300 && /Spiel: \d+ Punkte, 3 von 6 Sternen\.$/.test(g4.msg) && g4.best && g4.best.st === 3 && g4.best.max === 6 && g4.best.pts >= 28 && g4.best.pts <= 48, g4.msg);
   await page.reload(); await page.click('#tabs button[data-v="train"]');
-  check("N3", "Trainingsplan bleibt nach Neuladen erhalten", await page.evaluate(() => __train.plan().length === 3 && /Erledigt/.test(document.getElementById("planList").textContent)));
+  check("N3", "Trainingsplan bleibt nach Neuladen erhalten", await page.evaluate(() => __train.plan().length === 4 && /Erledigt/.test(document.getElementById("planList").textContent)));
   await page.screenshot({ path: path.join(SHOTS, "training.png"), fullPage: false });
   check("N5", "Keine Skriptfehler", page.errs.length === 0, page.errs.join("; "));
   await ctx.close();

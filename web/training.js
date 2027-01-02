@@ -551,6 +551,79 @@
     if (last && last.result.avg < 0.92 * last.result.target) return ease(`Bei „${last.name}“ lagst du ${Math.round((1 - last.result.avg / last.result.target) * 100)} % unter dem Ziel.`);
     return null;
   }
+  // ---------- Heute: Form, anstehende Einheit, Wetter und die Empfehlung drinnen oder draußen ----------
+  let dayFc = kp.store.get("kp_dayfc", null), dayBusy = false;
+  const hmT = (ms) => { const d = new Date(ms); return d.getHours() + ":" + String(d.getMinutes()).padStart(2, "0"); };
+  async function loadDayFc(force) {
+    const w = kp.store.get("kp_wx", null), sg = kp.segs()[0], lat = w && w.lat != null ? w.lat : sg ? sg.lat[0] : null, lon = w && w.lon != null ? w.lon : sg ? sg.lon[0] : null;
+    if (lat == null || dayBusy) return;
+    if (!force && dayFc && dayFc.day === today() && Date.now() - dayFc.t < 2 * 3600000) return;      // höchstens alle zwei Stunden
+    dayBusy = true;
+    try {
+      const j = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(2)}&longitude=${lon.toFixed(2)}&hourly=temperature_2m,precipitation_probability,wind_speed_10m&daily=sunrise,sunset&wind_speed_unit=ms&forecast_days=2&timezone=auto`)).json();
+      const h = j.hourly, td = today(), ms = (t) => new Date(t).getTime();
+      dayFc = { t: Date.now(), day: td, h: h.time.map((t, i) => [ms(t), h.temperature_2m[i], h.precipitation_probability ? h.precipitation_probability[i] || 0 : 0, h.wind_speed_10m[i]]).filter((x) => x[0] < ms(td + "T23:59")),
+        rise: j.daily && j.daily.sunrise ? ms(j.daily.sunrise[0]) : ms(td + "T08:00"), set: j.daily && j.daily.sunset ? ms(j.daily.sunset[0]) : ms(td + "T17:00") };
+      kp.store.set("kp_dayfc", dayFc); renderDay(td);
+    } catch (e) { /* kein Netz: die Übersicht bleibt ohne Wetter */ }
+    dayBusy = false;
+  }
+  // Empfehlung: bestes Zeitfenster bei Tageslicht für die Dauer der Einheit; Regen, Kälte, Sturm und Dunkelheit sprechen für die Rolle
+  function inOut(w, fc, now) {
+    if (!fc || fc.day !== today() || !fc.h.length) return null;
+    const dur = w ? total(eff(w, false)) : 5400, hard = w ? isHard(w) : false, t0 = Math.max(now, fc.rise), opts = [];
+    const starts = [t0].concat(fc.h.map((x) => x[0]).filter((t) => t > t0));
+    for (const st of starts) {
+      if (st + dur * 1000 > fc.set) break;
+      const hs = fc.h.filter((x) => x[0] + 3600000 > st && x[0] < st + dur * 1000); if (!hs.length) continue;
+      const rain = Math.max(...hs.map((x) => x[2])), tc = Math.min(...hs.map((x) => x[1])), ws = Math.max(...hs.map((x) => x[3]));
+      const bad = (rain >= 60 ? 3 : rain >= 35 ? 1.5 : 0) + (tc < 1 ? 3 : tc < 5 ? 1 : 0) + (ws >= 11 ? 3 : ws >= 8 ? 1 : 0);
+      opts.push({ st, rain, tc, ws, bad });
+    }
+    const r = Math.round, wx = (o) => `${r(o.tc)} °C, Regen ${r(o.rain)} %, Wind ${r(o.ws)} m/s`;
+    if (!opts.length) return { where: "in", head: "Heute drinnen", text: now > fc.set ? `Es ist schon dunkel (Sonnenuntergang ${hmT(fc.set)}).` : `Für ${hrs(dur)} reicht das Tageslicht nicht mehr – Sonnenuntergang ${hmT(fc.set)}.` };
+    const best = opts.reduce((a, b) => (b.bad < a.bad - 0.01 || (Math.abs(b.bad - a.bad) < 0.01 && b.tc > a.tc + 1) ? b : a)), why = [];
+    if (best.rain >= 35) why.push(`Regen ${r(best.rain)} %`); if (best.tc < 1) why.push(`Glättegefahr bei ${r(best.tc)} °C`); else if (best.tc < 5) why.push(`nur ${r(best.tc)} °C`); if (best.ws >= 8) why.push(`Wind ${r(best.ws)} m/s`);
+    const score = best.bad + (hard ? 0.5 : 0) - (dur >= 7200 ? 0.5 : 0), when = best.st <= now + 600000 ? "Jetzt" : `Ab ${hmT(best.st)} Uhr`;
+    if (score >= 3) return { where: "in", head: "Heute drinnen", text: `Selbst im besten Fenster (${when.toLowerCase()}): ${why.join(", ")}.` };
+    if (score >= 1.5) return { where: "in", head: "Eher drinnen", text: `${why.join(", ") || "Mäßige Bedingungen"}${hard ? " – und Intervalle lassen sich auf der Rolle genauer treffen" : ""}. Draußen ginge es am ehesten ${when.toLowerCase()}.` };
+    return { where: "out", head: "Heute draußen", text: `${when}: ${wx(best)}. Hell bis ${hmT(fc.set)}.` + (hard && best.bad > 0 ? " Für die Intervalle eine ruhige Strecke suchen." : "") };
+  }
+  function renderDay(td) {
+    const box = $("dayBox"); if (!box) return; box.textContent = "";
+    const r = Math.round, has = acts.list.length >= 3, f = has ? form() : null, cur = f ? f[f.length - 1] : null, tsb = cur ? cur.ctl - cur.atl : null;
+    const open = tp.concat(plan).filter((w) => !w.done && w.date && w.date >= td).sort((x, y) => x.date.localeCompare(y.date)), w = open[0] && open[0].date === td ? open[0] : null, nxt = w ? null : open[0];
+    const doneToday = tp.concat(plan).find((x) => x.done === td && !x.skip);
+    box.append(H("div", "dHead", new Date().toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" })));
+    // Kennzahlen
+    const mon = day(td); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7)); const m0 = iso(mon); let wkSec = 0, wkLoad = 0;
+    for (const a of acts.list) if (a[1] >= m0 && a[1] <= td) { wkSec += a[2]; wkLoad += load(a); }
+    const tiles = H("div", "tiles");
+    for (const [v, l, sub] of [[tsb == null ? "–" : (tsb > 0 ? "+" : tsb < 0 ? "−" : "") + Math.abs(r(tsb)), "Frische", tsb == null ? "noch offen" : tsbWord(tsb)], [cur ? r(cur.ctl) : "–", "Fitness", cur ? "Ermüdung " + r(cur.atl) : "noch offen"], [hrs(wkSec), "diese Woche", r(wkLoad) + " Punkte"]]) {
+      const t = H("div", "tile"); t.append(H("b", "", String(v)), H("span", "", l), H("small", "", sub)); tiles.append(t); }
+    box.append(tiles);
+    const line = (lbl, head, text, cls) => { const d = H("div", "dRow" + (cls ? " " + cls : "")); d.append(H("small", "", lbl), H("b", "", head)); if (text) d.append(H("p", "", text)); box.append(d); return d; };
+    // Form in einem Satz
+    if (tsb != null) line("Form", tsb < -25 ? "Sehr müde" : tsb < -10 ? "Im Aufbau" : tsb <= 5 ? "Ausgeglichen" : "Frisch",
+      tsb < -25 ? "Heute locker fahren oder frei machen – harte Einheiten bringen so wenig." : tsb < -10 ? "Du trägst Ermüdung aus den letzten Tagen. Training nach Plan geht, ein KOM-Versuch eher nicht." : tsb <= 5 ? "Gut für Training nach Plan." : "Gute Beine für harte Intervalle oder einen KOM-Versuch.");
+    else line("Form", "Noch unbekannt", "Sobald mindestens drei Fahrten aus Strava geladen sind, steht hier deine Frische.");
+    // Training
+    if (w) { const e = eff(w), peak = Math.max(...e.steps.filter((x) => !x.free).map((x) => (x.abs ? x.b : x.b * ftp())), 0);
+      line("Training heute", w.name, `${hrs(total(e))}${peak ? ` · bis ${r(peak)} W` : ""}${isHard(w) ? " · harte Einheit" : " · lockere Einheit"}${w.ease ? " · 10 % leichter" : ""}`); }
+    else if (doneToday) line("Training heute", "Erledigt", `„${doneToday.name}“ ist gefahren.` + (nxt ? ` Als Nächstes: „${nxt.name}“ am ${day(nxt.date).toLocaleDateString("de-DE", { weekday: "long" })}.` : ""));
+    else line("Training heute", tp.length || plan.some((x) => x.date) ? "Ruhetag" : "Nichts geplant", nxt ? `Als Nächstes: „${nxt.name}“ ${Math.round((day(nxt.date) - day(td)) / DAYMS) === 1 ? "morgen" : "am " + day(nxt.date).toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "numeric" })}.` : "Lade unten einen Plan, dann steht hier jeden Tag deine Einheit.");
+    // Drinnen oder draußen
+    const io = inOut(w, dayFc, Date.now());
+    if (io) { const d = line(w ? "Drinnen oder draußen" : "Falls du heute fährst", io.head, io.text, "io " + io.where);
+      if ((io.where === "in") !== kp.indoor()) { const b = H("button", "go", io.where === "in" ? "Auf Rolle umstellen" : "Auf draußen umstellen"); b.id = "dayIo";
+        b.onclick = () => { kp.setIndoor(io.where === "in"); $("indoor").checked = kp.indoor(); openWk = null; renderList(); }; d.append(b); }
+      else d.append(H("p", "set", kp.indoor() ? "Die App steht schon auf Rolle." : "Die App steht schon auf draußen.")); }
+    else line("Drinnen oder draußen", "Wetter fehlt noch", kp.store.get("kp_wx", null) || kp.segs().length ? "Die Vorhersage wird geladen …" : "Öffne die App einmal mit Standort, dann kommt hier die Empfehlung.");
+    // KOM-Tipp an frischen Tagen mit Wetter für draußen
+    const can = tsb != null && tsb > 5 && (!io || io.where === "out") ? kp.komCan().filter((x) => !(x.seg.pr > 0 && x.seg.pr <= x.seg.kom))[0] : null;
+    if (can) line("KOM-Tipp", can.seg.name, `Machbar mit ${can.b.pct} % deiner Leistung – und du bist frisch.`);
+    loadDayFc();
+  }
   function renderAdvice(td) {
     const box = $("planAdvice"), a = advice(td); box.textContent = "";
     if (!a || kp.store.get("kp_adv", "") === a.key + td) { box.style.display = "none"; return; }
@@ -563,7 +636,7 @@
   let openWk = null;
   function renderList() {
     const td = today();
-    renderAdvice(td); renderStats(); renderForm(); renderAna(); renderReports(); renderMonth(); renderVr();
+    renderDay(td); renderAdvice(td); renderStats(); renderForm(); renderAna(); renderReports(); renderMonth(); renderVr();
     // 1) Was steht an?
     const nextBox = $("planNext"); nextBox.innerHTML = "";
     const todo = tp.concat(plan).filter((w) => !w.done && w.date && w.date >= td).sort((x, y) => x.date.localeCompare(y.date))[0];
@@ -822,6 +895,8 @@
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && $("train").classList.contains("on")) renderList(); });
   if (run) run.paused = true;       // nach Neuladen: pausiert fortsetzen
   renderList(); render();
+  // Einmal am Tag öffnet die App mit der Tagesübersicht (nur wenn es Plan oder Fahrten gibt und nichts aufgezeichnet wird)
+  if (kp.store.get("kp_dayseen", "") !== today() && (tp.length || acts.list.length >= 3) && !kp.rec().on) { kp.store.set("kp_dayseen", today()); const b = document.querySelector('#tabs button[data-v="train"]'); if (b) setTimeout(() => b.click(), 0); }
   kp.awake.push(() => !!run && !run.paused);
-  window.__train = { slope, fromSegment, renderVr, renderReports, renderMonth, monthData, indoorRatio, lineChart, stepList, eff, p2: () => p2, sync, match, form, advice: () => advice(today()), acts: () => acts, stats, easeBefore, tsb: tsbNow, forecast, weekLoads, renderAna, erg: () => T, ergMatch, ergK: () => M.k, parseText, parseZwo, add, start, tp: () => tp, plan: () => plan, run: () => run, watts };
+  window.__train = { renderDay: () => renderDay(today()), inOut, loadDayFc, dayFc: () => dayFc, slope, fromSegment, renderVr, renderReports, renderMonth, monthData, indoorRatio, lineChart, stepList, eff, p2: () => p2, sync, match, form, advice: () => advice(today()), acts: () => acts, stats, easeBefore, tsb: tsbNow, forecast, weekLoads, renderAna, erg: () => T, ergMatch, ergK: () => M.k, parseText, parseZwo, add, start, tp: () => tp, plan: () => plan, run: () => run, watts };
 })();

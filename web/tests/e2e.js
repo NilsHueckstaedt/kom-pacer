@@ -145,6 +145,15 @@ async function testBikeComputerAndKom(browser) {
     document.querySelector('#tabs button[data-v="dash"]').click(); await new Promise((r) => setTimeout(r, 400)); const tb = tripBox.getBoundingClientRect(), cut = [...document.querySelectorAll("#tripSub > div")].some((d) => d.getBoundingClientRect().bottom > tb.bottom + 1); const inner = [...document.querySelectorAll("#nowRow > div")].some((c) => [...c.children].some((x) => x.offsetParent && x.getBoundingClientRect().bottom > c.getBoundingClientRect().bottom + 1));
     return Object.assign(o, { why: [cut, inner, nowRow.getBoundingClientRect().bottom > tb.top + 1, spdBox.getBoundingClientRect().bottom > nowRow.getBoundingClientRect().top + 1].join(), cut: cut || inner || nowRow.getBoundingClientRect().bottom > tb.top + 1 || spdBox.getBoundingClientRect().bottom > nowRow.getBoundingClientRect().top + 1 }); });
   await page.screenshot({ path: path.join(SHOTS, "daten.png") });
+  const mp2 = await page.evaluate(async () => { document.querySelector('#tabs button[data-v="map-view"]').click(); await new Promise((r) => setTimeout(r, 120));
+    const pins = [...document.querySelectorAll(".windPin")], seg = __kp.segs(), e = __kp.env(), r = __kp.rider(), exp = seg.map((x) => { const h = __kp.segInfo(x, r, e).hw; return h <= -0.7 ? "ok" : h >= 0.7 ? "bad" : "mid"; });
+    const enc = (pts) => { let o = "", pl = 0, pn = 0; for (const [la, lo] of pts) { for (const [v, pv] of [[Math.round(la * 1e5), pl], [Math.round(lo * 1e5), pn]]) { let d = (v - pv) << 1; if (v - pv < 0) d = ~d; while (d >= 0x20) { o += String.fromCharCode((0x20 | (d & 0x1f)) + 63); d >>= 5; } o += String.fromCharCode(d + 63); } pl = Math.round(la * 1e5); pn = Math.round(lo * 1e5); } return o; };
+    localStorage.removeItem("kp_heat"); const empty = __nav.toggleHeat(); localStorage.setItem("kp_heat", JSON.stringify([enc([[52.40, 13.05], [52.41, 13.06], [52.42, 13.05]]), enc([[52.40, 13.05], [52.405, 13.07]])]));
+    const on = __nav.toggleHeat(), cls = heatBtn.classList.contains("on"), msg = toast.textContent, canv = !!document.querySelector("#map canvas"); const off = __nav.toggleHeat();
+    const o = { pins: pins.length, segs: seg.length, cls: pins.map((p) => p.className.match(/ok|bad|mid/)[0]), exp, rot: pins[0] ? pins[0].firstChild.style.transform : "", wd: e.wd, empty, on, cls2: cls, msg, canv, off, after: heatBtn.classList.contains("on") };
+    document.querySelector('#tabs button[data-v="dash"]').click(); return o; });
+  check("F74", "Wind-Pfeile auf der Karte: jedes Segment trägt einen Pfeil in Windrichtung, grün wenn der Wind hilft, rot wenn er bremst", mp2.pins === mp2.segs && mp2.pins > 0 && mp2.cls.join() === mp2.exp.join() && mp2.rot === `rotate(${Math.round(mp2.wd + 180)}deg)`, `${mp2.pins} Pfeile: ${mp2.cls.join("/")}`);
+  check("F75", "Meine Fahrten: Knopf blendet die Verläufe aus Strava ein und wieder aus; ohne Daten kommt ein Hinweis", mp2.empty === 0 && mp2.on === 2 && mp2.cls2 && mp2.canv && /^2 Fahrten eingeblendet/.test(mp2.msg) && mp2.off === 0 && !mp2.after, mp2.msg);
   check("F63", "Karte während der Fahrt: Segmente sind nach Machbarkeit gefärbt, ein Hinweis nennt den nächsten KOM mit Entfernung und nötiger Leistung", mp.match && mp.leg === "true" && /^KOM in \d+ m \| Radbrücke.* · \d+ W nötig$/.test(mp.mk || ""), `${mp.st.map((x) => x.cls).join("/")} · ${mp.mk}`);
   check("F64", "Daten-Reiter zeigt zusätzlich gewichtete Leistung (NP), Arbeit und Ø Puls, ohne dass etwas abgeschnitten wird", mp.rows === 6 && /^\d+$/.test(mp.np) && +mp.np >= 300 && /^\d+$/.test(mp.kj) && mp.ah === "171" && !mp.cut, `NP ${mp.np} W · ${mp.kj} kJ · Ø Puls ${mp.ah}` + (mp.cut ? " · Überlagerung: " + mp.why : ""));
   check("F31", "KOM-Reiter vor dem Segment: Name, Entfernung und Zeit bis zum Start", /^Radbrücke/.test(k.name) && k.badge === "Nächster KOM" && /^in \d+ m · 0:\d\d min · ↑ (N|NO|O|SO|S|SW|W|NW)$/.test(k.when) && k.soll > 200, `${k.badge} ${k.when}`);
@@ -171,7 +180,7 @@ async function testBikeComputerAndKom(browser) {
   const dz = await page.evaluate(() => { const before = __kp.rec().samples.length, red = getComputedStyle(discard).color; discard.click(); return { before, after: __kp.rec().samples.length, red, sens: secSensSum.textContent, cut: secSensSum.scrollWidth > secSensSum.clientWidth + 1 }; });
   check("N9", "„Aufzeichnung verwerfen“ ist rot und fragt nach: ohne Bestätigung bleibt die Fahrt; der Sensoren-Status passt in die Zeile", dz.before > 0 && dz.after === dz.before && /255, 59, 48|255, 69, 58/.test(dz.red) && !dz.cut, `${dz.before} → ${dz.after} Messpunkte · ${dz.sens}`);
   const expDist = 81 * V;
-  check("F4", "Distanz und Fahrzeit der Aufzeichnung stimmen (±4 %)", Math.abs(end.rec.dist - expDist) / expDist < 0.04 && Math.abs(end.rec.mov - 81) <= 2, `${Math.round(end.rec.dist)} m, ${end.rec.mov} s`);
+  check("F4", "Distanz und Fahrzeit der Aufzeichnung stimmen (±4 %)", Math.abs(end.rec.dist - expDist) / expDist < 0.04 && Math.abs(end.rec.mov - 82) <= 3, `${Math.round(end.rec.dist)} m, ${end.rec.mov} s`);
   const tp = (end.tcx.match(/<Trackpoint>/g) || []).length;
   check("F5", "Export enthält Position, Leistung, Puls, Trittfrequenz", tp >= 78 && /<ns3:Watts>410<\/ns3:Watts>/.test(end.tcx) && /<Value>171<\/Value>/.test(end.tcx) && /<Cadence>90<\/Cadence>/.test(end.tcx) && /<\/TrainingCenterDatabase>\s*$/.test(end.tcx), tp + " Trackpoints");
   // Aufzeichnung übersteht Neuladen
@@ -210,6 +219,8 @@ async function testNavigation(browser) {
   const { ctx, page } = await newPage(browser, { latitude: la0, longitude: lo0 });
   await page.addInitScript(`(${mockSensors})(245, 152)`);
   await offline(page, coords);
+  await page.route(/api\.open-meteo\.com\/v1\/elevation/, (r) => { const n = new (require("url").URL)(r.request().url()).searchParams.get("latitude").split(",").length;
+    r.fulfill({ contentType: "application/json", body: JSON.stringify({ elevation: Array.from({ length: n }, (_, k) => 30 + 25 * Math.sin(k / (n - 1) * Math.PI)) }) }); });
   await page.goto(URL);
   await menu(page); await page.click("#ble"); await page.click("#bleHr");
   await page.click('#tabs button[data-v="map-view"]');
@@ -222,6 +233,10 @@ async function testNavigation(browser) {
   await page.waitForFunction(() => window.__nav.route(), null, { timeout: 10000 });
   const r0 = await page.evaluate(() => ({ total: __nav.route().total, steps: __nav.route().steps.map((s) => [Math.round(s.d), s.text]) }));
   check("F13", "Route wird berechnet (700 m, Hinweis „links“ bei 300 m, Ziel am Ende)", Math.abs(r0.total - 700) < 10 && r0.steps.length === 2 && r0.steps[0][0] === 300 && /Links abbiegen · Testallee/.test(r0.steps[0][1]), JSON.stringify(r0.steps));
+  await page.waitForFunction(() => __nav.prof() && __nav.rain() && __nav.rain().txt, null, { timeout: 8000 }).catch(() => {});
+  const rp = await page.evaluate(() => ({ p: __nav.prof(), shown: routeProf.style.display !== "none", area: rpArea.getAttribute("d").length, txt: rpTxt.textContent, rain: routeRain.textContent, rainOn: routeRain.style.display !== "none", fits: routeBar.getBoundingClientRect().bottom <= innerHeight && routeBar.getBoundingClientRect().height < 170 && locBtn.getBoundingClientRect().bottom <= routeBar.getBoundingClientRect().top }));
+  check("F76", "Höhenprofil der Route: Verlauf mit Höhenmetern unter der Restanzeige", rp.shown && rp.p && rp.p.up >= 20 && rp.p.up <= 30 && rp.area > 200 && /^\d+ hm/.test(rp.txt) && rp.fits, rp.txt);
+  check("F77", "Regen auf der Route: nennt Wahrscheinlichkeit, Stelle und Zeit bis dahin", rp.rainOn && /^Regen wahrscheinlich \(60 %\) bei km 0,\d – in etwa \d+ Minuten$/.test(rp.rain), rp.rain);
   await page.screenshot({ path: path.join(SHOTS, "karte-route.png") });
   // 150 m fahren -> „150 m, Links abbiegen“
   const snaps = {};

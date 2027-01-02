@@ -17,7 +17,7 @@
   // Netz-Fassung und mitgelieferte Fassung haben getrennte Browserspeicher. Der Gerätespeicher hält beide gleich:
   // beim Start gilt der neuere Stand, danach wird jede Änderung dorthin gespiegelt.
   if (has("Preferences")) {
-    const SKIP = ["kp_err", "kp_sync_at"], mine = (k) => /^kp_/.test(k) && !SKIP.includes(k);
+    const SKIP = ["kp_err", "kp_sync_at", "kp_heat"], mine = (k) => /^kp_/.test(k) && !SKIP.includes(k);
     const snap = () => { const d = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (mine(k)) d[k] = localStorage.getItem(k); } return d; };
     let last = null, ready = false;
     const push = () => {

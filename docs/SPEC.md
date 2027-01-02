@@ -83,6 +83,11 @@ Jede Anforderung hat eine Nummer; die Tests in `web/tests/e2e.js` nennen die Num
 | F71 | Taktik je Segment: Ziel-Leistung je Drittel mit Grund (Anstieg, Gefälle, Wind) vor dem Start und im Segment-Blatt der Karte | Auswahl: KOM Nr. 4 |
 | F72 | Gruppen-Modus: Schalter „Heute in der Gruppe fahren“, rechnet mit 28 % weniger Luftwiderstand, gilt nur für den Tag | Auswahl: KOM Nr. 8 |
 | F73 | Leistungsverlauf der letzten 5 Minuten als Linie im Daten-Reiter, mit FTP-Linie | Auswahl: Daten Nr. 19 |
+| F74 | Wind-Pfeile auf der Karte: je Segment ein Pfeil in Windrichtung, grün = hilft, rot = bremst | Auswahl: Karte Nr. 10 |
+| F75 | Meine Fahrten: Knopf blendet die Verläufe der letzten 120 Fahrten aus Strava ein; nennt, wie viele geladene Segmente noch nie probiert wurden | Auswahl: Karte Nr. 14 |
+| F76 | Höhenprofil der Route mit Position, Höhenmetern und Segmenten unterwegs | Auswahl: Karte Nr. 12 |
+| F77 | Regen auf der Route: Wahrscheinlichkeit, Stelle und Zeit bis dahin aus der Stundenvorhersage, alle 15 Minuten aufgefrischt | Auswahl: Karte Nr. 15 |
+| F78 | KOM-Runde für heute: gemerkte Segmente zuerst, eigene KOMs bleiben draußen (ergänzt F40) | Auswahl: Karte Nr. 11 |
 
 ### Nicht funktional
 
@@ -211,6 +216,11 @@ nachgebildeten Bluetooth-Sensoren und nachgebildeten Diensten. Mit `--online` zu
 | F71 | ja | ob die Empfehlung auf der Straße sinnvoll ist |
 | F72 | ja | ob 28 % zur echten Gruppe passen (hängt von Position und Gruppengröße ab) |
 | F73 | ja | – |
+| F74 | ja | Lesbarkeit bei vielen Segmenten dicht beieinander |
+| F75 | ja, mit zwei nachgebildeten Verläufen | Tempo und Speicher mit 120 echten Fahrten |
+| F76 | ja, mit nachgebildeten Höhen | lange Routen, Segmente auf der Route |
+| F77 | ja, mit nachgebildeter Vorhersage | Treffsicherheit; die Vorhersage ist stundengenau, nicht minutengenau |
+| F78 | nein, nur die Sortierung im Code | die ganze Runde auf der Straße |
 | N3, N5 | ja | – |
 | N7, N8 | ja | Offline-Start auf dem iPhone (Safari und Home-Bildschirm) |
 | N9 | nein (nur über die übrigen Tests abgesichert) | tatsächlicher Akkuverbrauch auf dem iPhone |

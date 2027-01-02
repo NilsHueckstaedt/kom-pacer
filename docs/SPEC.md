@@ -100,6 +100,7 @@ Jede Anforderung hat eine Nummer; die Tests in `web/tests/e2e.js` nennen die Num
 | F88 | Empfehlung drinnen oder draußen: bestes Zeitfenster bei Tageslicht für die Dauer der Einheit aus der Stundenvorhersage (Regen, Temperatur, Wind, Sonnenuntergang); harte Einheiten kippen eher zur Rolle, lange eher nach draußen | Wunsch: tägliches Dashboard |
 | F89 | Tagesübersicht oben im Training: Frische, Fitness, Wochenstunden, Form in einem Satz, Einheit des Tages, Empfehlung mit Knopf zum Umstellen, KOM-Tipp an frischen Tagen; Vorhersage höchstens alle zwei Stunden | Wunsch: tägliches Dashboard |
 | F90 | Einmal am Tag öffnet die App mit der Tagesübersicht (nur mit Plan oder Fahrten und ohne laufende Aufzeichnung) | Wunsch: tägliches Dashboard |
+| F91 | Spiel zur Einheit: die Vorgaben der laufenden Einheit bilden einen Tunnel (15 s zurück, 45 s voraus), durch den man mit der Leistung fliegt – bei vom Trainer geregelter Leistung mit der Trittfrequenz; Punkte, Serie mit Multiplikator, Sterne je Abschnitt, Rekord je Einheit; Ablauf und Vorgaben der Einheit bleiben unverändert, Tippen auf die Karte schaltet zur großen Zahl | Wunsch: Spiele passend zur Einheit |
 
 ### Nicht funktional
 
@@ -245,6 +246,7 @@ nachgebildeten Bluetooth-Sensoren und nachgebildeten Diensten. Mit `--online` zu
 | F88 | ja, mit nachgebildeter Vorhersage | ob die Schwellen (Regen 35/60 %, 5 °C, Wind 8/11 m/s) zum eigenen Empfinden passen |
 | F89 | ja | echte Strava-Daten und echte Vorhersage |
 | F90 | ja | – |
+| F91 | ja, im Zeitraffer mit gleichbleibender Leistung | Spielgefühl am echten Trainer, ob die Trittfrequenz-Bereiche passen, Akkuverbrauch der Bewegung |
 | N3, N5 | ja | – |
 | N7, N8 | ja | Offline-Start auf dem iPhone (Safari und Home-Bildschirm) |
 | N9 | nein (nur über die übrigen Tests abgesichert) | tatsächlicher Akkuverbrauch auf dem iPhone |

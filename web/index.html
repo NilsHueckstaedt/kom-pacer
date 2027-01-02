@@ -547,10 +547,15 @@
   .effCmp { margin:2px 0 8px; font-size:13px; color:var(--dim); line-height:1.35; }
   #formBox { padding:16px; }
   #formBox > .hint { margin:0; padding:0; }
-  #formBox .tiles { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:14px; }
-  #formBox .tile { display:flex; flex-direction:column; min-width:0; }
-  #formBox .tile b { font-size:30px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.1; }
-  #formBox .tile span { font-size:14px; } #formBox .tile small { font-size:12px; color:var(--dim); }
+  #formBox .tiles, #dayBox .tiles { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:14px; }
+  #formBox .tile, #dayBox .tile { display:flex; flex-direction:column; min-width:0; }
+  #formBox .tile b, #dayBox .tile b { font-size:30px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.1; white-space:nowrap; }
+  #formBox .tile span, #dayBox .tile span { font-size:14px; } #formBox .tile small, #dayBox .tile small { font-size:12px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #dayBox { padding:16px; margin-bottom:12px; } #dayBox .dHead { font-size:13px; font-weight:600; color:var(--accent); margin-bottom:10px; } #dayBox .tiles { margin-bottom:4px; }
+  .dRow { padding:11px 0 0; margin-top:11px; border-top:.5px solid var(--line); } .dRow small { display:block; font-size:12px; color:var(--dim); } .dRow > b { display:block; font-size:19px; font-weight:600; line-height:1.25; }
+  .dRow p { margin:2px 0 0; font-size:15px; line-height:1.35; color:var(--dim); } .dRow p.set { font-size:13px; }
+  .dRow.io > b::before { content:""; display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:8px; background:var(--grn); vertical-align:1px; } .dRow.io.in > b::before { background:var(--accent); }
+  .dRow .go { margin-top:10px; width:100%; min-height:44px; border:0; border-radius:12px; background:var(--fill); color:var(--accent); font:inherit; font-size:15px; font-weight:600; }
   .chart { position:relative; touch-action:pan-y; }
   .chart svg { display:block; width:100%; height:auto; overflow:visible; }
   .chart .grid { stroke:var(--line); stroke-width:1; } .chart .ax { fill:var(--dim); font-size:10px; }
@@ -732,6 +737,7 @@
   <div id="planBox">
     <h1>Training</h1>
     <div id="planMsg"></div>
+    <div id="dayBox" class="card"></div>
     <button class="btn primary" id="ftpSet" style="display:none"></button>
     <label class="switch card" id="indoorRow">Auf der Rolle fahren <input type="checkbox" id="indoor"></label>
     <p class="hint" id="indoorHint">Ohne GPS: Tempo und Strecke kommen aus der Leistung. Die Wattvorgaben sinken, lange Ausfahrten werden durch kürzere Rollen-Einheiten ersetzt.</p>

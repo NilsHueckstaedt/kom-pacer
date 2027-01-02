@@ -97,6 +97,9 @@ Jede Anforderung hat eine Nummer; die Tests in `web/tests/e2e.js` nennen die Num
 | F85 | Segment auf der Rolle nachfahren: Tempo aus Leistung und Steigung, der Trainer stellt die Steigung ein, Anzeige und Geist wie draußen; das Ergebnis zählt nicht als echter Versuch | Auswahl: Rolle Nr. 28 |
 | F86 | KOM-Training aus dem Segment: Wiederholungen in der Dauer des Segments mit der nötigen Leistung, angelegt aus dem Segment-Blatt | Auswahl: Rolle Nr. 29 |
 | F87 | Eigene Strecken nachfahren: die ersten 5 km einer Strava-Fahrt als Strecke mit Zielzeit (90 % der Rollen-FTP) und Geist des besten Rollen-Versuchs; Liste „Auf der Rolle nachfahren“ im Training | Auswahl: Rolle Nr. 30 |
+| F88 | Empfehlung drinnen oder draußen: bestes Zeitfenster bei Tageslicht für die Dauer der Einheit aus der Stundenvorhersage (Regen, Temperatur, Wind, Sonnenuntergang); harte Einheiten kippen eher zur Rolle, lange eher nach draußen | Wunsch: tägliches Dashboard |
+| F89 | Tagesübersicht oben im Training: Frische, Fitness, Wochenstunden, Form in einem Satz, Einheit des Tages, Empfehlung mit Knopf zum Umstellen, KOM-Tipp an frischen Tagen; Vorhersage höchstens alle zwei Stunden | Wunsch: tägliches Dashboard |
+| F90 | Einmal am Tag öffnet die App mit der Tagesübersicht (nur mit Plan oder Fahrten und ohne laufende Aufzeichnung) | Wunsch: tägliches Dashboard |
 
 ### Nicht funktional
 
@@ -239,6 +242,9 @@ nachgebildeten Bluetooth-Sensoren und nachgebildeten Diensten. Mit `--online` zu
 | F85 | ja, mit nachgebildetem Trainer im Zeitraffer | ob der KICKR ROLLR die Steigungsvorgabe annimmt und wie sich das anfühlt |
 | F86 | ja | die Einheit am echten Trainer |
 | F87 | ja, mit nachgebildeter Fahrt ohne Höhen | echte Fahrten mit Höhenprofil |
+| F88 | ja, mit nachgebildeter Vorhersage | ob die Schwellen (Regen 35/60 %, 5 °C, Wind 8/11 m/s) zum eigenen Empfinden passen |
+| F89 | ja | echte Strava-Daten und echte Vorhersage |
+| F90 | ja | – |
 | N3, N5 | ja | – |
 | N7, N8 | ja | Offline-Start auf dem iPhone (Safari und Home-Bildschirm) |
 | N9 | nein (nur über die übrigen Tests abgesichert) | tatsächlicher Akkuverbrauch auf dem iPhone |

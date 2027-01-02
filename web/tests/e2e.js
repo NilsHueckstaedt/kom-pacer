@@ -47,7 +47,9 @@ async function offline(page, routeCoords) {
     const h = { time: [], wind_speed_10m: [], wind_direction_10m: [], temperature_2m: [], precipitation_probability: [] }, d0 = new Date(); d0.setHours(0, 0, 0, 0);
     for (let i = 0; i < 144; i++) { const d = new Date(d0.getTime() + i * 3600000), p = (n) => String(n).padStart(2, "0");
       h.time.push(`${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:00`); h.wind_speed_10m.push(6); h.wind_direction_10m.push([270, 90, 0, 180, 45, 315][Math.floor(i / 24)]); h.temperature_2m.push(8); h.precipitation_probability.push(i < 48 ? 60 : 10); }
-    r.fulfill({ contentType: "application/json", body: JSON.stringify({ hourly: h }) });
+    h.wind_speed_10m = h.wind_speed_10m.map((x, i) => (global.__wxDay && i < 48 ? global.__wxDay.ws : x)); if (global.__wxDay) for (let i = 0; i < 48; i++) { h.temperature_2m[i] = global.__wxDay.tc; h.precipitation_probability[i] = global.__wxDay.rain; }
+    const iso = (hh) => { const d = new Date(d0.getTime() + hh * 3600000), p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+    r.fulfill({ contentType: "application/json", body: JSON.stringify({ hourly: h, daily: /daily=/.test(r.request().url()) ? { sunrise: [iso(0.1)], sunset: [iso(23.9)] } : undefined }) });
   });
   await page.route(/api\.rainviewer\.com/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ host: "https://tilecache.rainviewer.com",
     radar: { past: [0, 1, 2, 3].map((k) => ({ time: 1798578000 + k * 600, path: "/v2/radar/test" + k })) } }) }));
@@ -70,6 +72,8 @@ async function newPage(browser, geo, init) {
   const page = await ctx.newPage();
   page.errs = [];
   page.on("pageerror", (e) => page.errs.push(e.message));
+  // Die Tagesübersicht geht in den Prüfungen nicht von selbst auf – außer dort, wo genau das geprüft wird (F90)
+  await page.addInitScript(() => { if (!sessionStorage.getItem("kp_t_day")) { const d = new Date(), p = (n) => String(n).padStart(2, "0"); localStorage.setItem("kp_dayseen", JSON.stringify(`${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`)); } });
   if (init) await page.addInitScript(init.fn, init.arg);
   return { ctx, page };
 }
@@ -761,14 +765,34 @@ async function testPlus(browser) {
   check("F81", "Vergleich zweier Versuche: Tempo über die Strecke als zwei Linien und die Stelle mit dem größten Zeitverlust; bei nur einem Versuch kein Vergleich", ev.cmp.one === null && ev.cmp.btn && ev.cmp.lines === 2 && ev.cmp.cmp.loss && ev.cmp.cmp.loss.from >= ev.cmp.cmp.x[9] && /liegt die meiste Zeit zwischen \d+ m und \d+ m \(\+\d,\d s\)/.test(ev.cmp.txt || "") && /Bester \(0:56/.test(ev.cmp.legend || ""), ev.cmp.txt);
   check("F82", "Monatsbericht: Fahrten, Zeit, Strecke, Höhenmeter, Belastung und Bestwerte je Monat, mit Blättern", ev.month.n === 4 && ev.month.tiles === 6 && ev.month.nextOff && ev.month.prev !== ev.month.name && /2-Minuten-Leistung im Monat|KOM-Versuch/.test(ev.month.notes), `${ev.month.name}: ${ev.month.notes.slice(0, 90)}`);
   check("F83", "Rolle gegen Straße: Verhältnis aus den besten 20-Minuten-Leistungen drinnen und draußen, per Knopf als Einstellung übernommen", ev.ir && ev.ir.pct === 91 && /drinnen 228 W, draußen 250 W – das sind 91 %/.test(ev.irNote) && ev.irBtn === "Rolle auf 91 % stellen" && ev.inPct === "91", ev.irNote);
+  // ---- Tagesübersicht ----
+  const dy = await page.evaluate(async () => {
+    const d0 = new Date(); d0.setHours(0, 0, 0, 0); const b = d0.getTime(), H = 3600000, p = (n) => String(n).padStart(2, "0"), td = `${d0.getFullYear()}-${p(d0.getMonth() + 1)}-${p(d0.getDate())}`;
+    const fc = (f) => ({ t: Date.now(), day: td, rise: b + 8 * H, set: b + 17 * H, h: Array.from({ length: 24 }, (_, i) => [b + i * H].concat(f(i))) }), hard = { steps: [{ dur: 3600, a: 1, b: 1 }] }, io = __train.inOut;
+    const o = { good: io(null, fc(() => [12, 5, 3]), b + 9 * H), wet: io(null, fc(() => [12, 80, 3]), b + 9 * H), later: io(null, fc((i) => [12, i < 13 ? 80 : 5, 3]), b + 9 * H), dark: io(null, fc(() => [12, 5, 3]), b + 16.5 * H),
+      cold: io(hard, fc(() => [3, 5, 3]), b + 9 * H), coldEasy: io({ steps: [{ dur: 3600, a: 0.6, b: 0.6 }] }, fc(() => [3, 5, 3]), b + 9 * H), ice: io(null, fc(() => [-2, 5, 3]), b + 9 * H), none: io(null, null, b) };
+    document.querySelector('#tabs button[data-v="train"]').click(); __kp.setIndoor(false); indoor.checked = false; await __train.loadDayFc(true); await new Promise((r) => setTimeout(r, 300));
+    o.head = dayBox.querySelector(".dHead").textContent; o.tiles = [...dayBox.querySelectorAll(".tile")].map((t) => t.textContent); o.rows = [...dayBox.querySelectorAll(".dRow")].map((x) => x.querySelector("small").textContent + ": " + x.querySelector("b").textContent);
+    o.ioText = dayBox.querySelector(".dRow.io").textContent; o.top = dayBox.getBoundingClientRect().top < indoorRow.getBoundingClientRect().top; o.wide = dayBox.scrollWidth <= dayBox.clientWidth + 1 && [...dayBox.querySelectorAll(".tile b")].every((x) => x.scrollWidth <= x.parentNode.clientWidth + 1);
+    const btn = document.getElementById("dayIo"); o.btn = btn && btn.textContent; if (btn) btn.click(); await new Promise((r) => setTimeout(r, 200));
+    o.after = __kp.indoor() + "/" + indoor.checked + "/" + !document.getElementById("dayIo") + "/" + /Die App steht schon auf Rolle/.test(dayBox.textContent); dayBox.scrollIntoView({ block: "start" }); return o; });
+  await page.screenshot({ path: path.join(SHOTS, "training-heute.png") });
+  await page.evaluate(() => { __kp.setIndoor(false); indoor.checked = false; __train.renderDay(); });
+  check("F88", "Empfehlung drinnen oder draußen: bestes Zeitfenster bei Tageslicht; Regen, Glätte und Dunkelheit sprechen für die Rolle, Kälte nur bei harten Einheiten", dy.good.where === "out" && /^Jetzt: 12 °C, Regen 5 %, Wind 3 m\/s\. Hell bis 17:00\.$/.test(dy.good.text) && dy.wet.head === "Heute drinnen" && /Regen 80 %/.test(dy.wet.text) && dy.later.where === "out" && /^Ab 13:00 Uhr/.test(dy.later.text) && dy.dark.where === "in" && /Tageslicht nicht mehr – Sonnenuntergang 17:00/.test(dy.dark.text) && dy.cold.head === "Eher drinnen" && /nur 3 °C – und Intervalle/.test(dy.cold.text) && dy.coldEasy.where === "out" && dy.ice.head === "Heute drinnen" && /Glättegefahr/.test(dy.ice.text) && dy.none === null, `${dy.good.text} | ${dy.wet.text} | ${dy.later.text} | ${dy.dark.text} | ${dy.cold.text}`);
+  check("F89", "Tagesübersicht oben im Training: Datum, Frische, Fitness und Wochenstunden, Form in einem Satz, Einheit des Tages, Empfehlung mit Knopf zum Umstellen", dy.top && dy.wide && dy.tiles.length === 3 && /Frische/.test(dy.tiles[0]) && /Fitness/.test(dy.tiles[1]) && /^\d+:\d\d hdiese Woche\d+ Punkte$/.test(dy.tiles[2]) && dy.rows.length >= 3 && /^Form: /.test(dy.rows[0]) && /^Training heute: /.test(dy.rows[1]) && /^(Drinnen oder draußen|Falls du heute fährst): Heute drinnen$/.test(dy.rows[2]) && dy.btn === "Auf Rolle umstellen" && dy.after === "true/true/true/true", `${dy.head} · ${dy.tiles.join(" | ")} · ${dy.rows.join(" | ")} · ${dy.ioText}`);
   check("N5", "Keine Skriptfehler", page.errs.length === 0, page.errs.join("; "));
   // --- neue Fassung lädt von selbst (ohne Service Worker, wie in der iPhone-App) ---
+  await page.evaluate(() => { sessionStorage.setItem("kp_t_day", "1"); localStorage.removeItem("kp_dayseen"); });
   const up0 = await page.evaluate(async () => { const idle = await __kp.checkUpdate(), of = window.fetch; window.__mark = 1; try { sessionStorage.removeItem("kp_upd"); } catch (e) {}
     window.fetch = async (u, o) => (/\.(js|html)$/.test(String(u)) ? new Response("", { headers: { etag: o && o.cache === "force-cache" ? '"alt"' : '"neu"' } }) : of(u, o));
     __kp.rec().on = true; const found = await __kp.checkUpdate(), hint = toast.style.display !== "none" && toast.textContent, still = window.__mark === 1;
     __kp.rec().on = false; __kp.checkUpdate(); return { idle, found, hint, still }; });
   const reloaded = await page.waitForFunction(() => !window.__mark && !!window.__kp, null, { timeout: 9000 }).then(() => true).catch(() => false);
   check("N11", "Eine neue Fassung im Netz wird erkannt: während der Aufzeichnung nur ein Hinweis, sonst lädt sie von selbst; ohne Änderung passiert nichts", up0.idle === false && up0.found === true && /^Neue Version verfügbar/.test(up0.hint || "") && up0.still && reloaded, JSON.stringify(up0) + " · neu geladen: " + reloaded);
+  const seen1 = await page.evaluate(async () => { await new Promise((r) => setTimeout(r, 400)); const p = (n) => String(n).padStart(2, "0"), d = new Date(); return { view: __kp.view(), seen: JSON.parse(localStorage.getItem("kp_dayseen")) === `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}` }; });
+  await page.reload(); await page.waitForFunction(() => !!window.__train, null, { timeout: 9000 }); await page.waitForTimeout(500);
+  const seen2 = await page.evaluate(() => __kp.view());
+  check("F90", "Einmal am Tag öffnet die App mit der Tagesübersicht, danach wieder wie gewohnt", reloaded && seen1.view === "train" && seen1.seen && seen2 !== "train", `erster Start: ${seen1.view}, zweiter Start: ${seen2}`);
   await ctx.close();
 }
 

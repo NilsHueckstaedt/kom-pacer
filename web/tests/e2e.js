@@ -679,9 +679,12 @@ async function testPlus(browser) {
     const fast = Object.assign({}, seg, { kom: 20, _deep: null, _info: null, _pk: null, id: 991 }), el = __kp.segDeep(fast);
     const own = Object.assign({}, seg, { pr: seg.kom + 4, prN: 3, _deep: null, id: 992 }), mine = Object.assign({}, seg, { pr: seg.kom, prN: 1, _deep: null, id: 993 });
     window.__pr = [__kp.segDeep(own).lines[0], __kp.segDeep(mine).lines[0]];
-    return { pr: window.__pr, easy: easy.lines.length, hard: hard.lines, best: hard.best, kom: seg.kom, tail: hard.tail, solo: el.solo, elite: el.lines[0] }; });
+    const la = seg.lat.concat(seg.lat.slice().reverse()), lo = seg.lon.concat(seg.lon.slice().reverse()), hs = seg.ele.concat(seg.ele.slice().reverse());
+    __kp.cfg().ftp = 120; const round = KP.buildSegment({ id: "994", name: "Runde", kom: seg.kom * 2, pts: la.map((x, i) => [x, lo[i], hs[i]]) }); window.__loop = __kp.segDeep(round).lines.join(" "); __kp.cfg().ftp = c0;
+    return { loop: window.__loop, pr: window.__pr, easy: easy.lines.length, hard: hard.lines, best: hard.best, kom: seg.kom, tail: hard.tail, solo: el.solo, elite: el.lines[0] }; });
   check("F61", "Ehrliche Einschätzung: bei zu wenig Leistung nennt die App die eigene bestmögliche Zeit und ab wie viel Rückenwind es reicht; eine allein unplausible KOM-Zeit wird so benannt", dp.easy === 0 && dp.best > dp.kom && /^Mit deiner Leistung heute etwa \d:\d\d – \d+ s über der Bestzeit\.$/.test(dp.hard[0]) && (dp.tail > 0 ? /^Machbar ab etwa \d+,\d m\/s Rückenwind/.test(dp.hard[1]) : /Auch mit starkem Rückenwind/.test(dp.hard[1])) && dp.solo === false && /allein kaum zu fahren/.test(dp.elite), dp.hard.join(" "));
   check("F65", "Eigene Strava-Bestzeit je Segment: Zeit, Zahl der Versuche und Abstand zum KOM; eigene KOMs werden als solche benannt", /^Deine Strava-Bestzeit: \d:\d\d bei 3 Versuchen – 4 s über dem KOM\.$/.test(dp.pr[0]) && /^Du hältst hier schon die Bestzeit/.test(dp.pr[1]), dp.pr.join(" | "));
+  check("F61", "Bei einem Rundkurs nennt die App keinen nötigen Rückenwind, sondern dass Wind dort kaum hilft", /Rundkurs oder wechselt stark die Richtung/.test(dp.loop) && !/Rückenwind genau von hinten/.test(dp.loop), dp.loop);
   await page.evaluate(() => { const rows = document.querySelectorAll("#komCan .kc"); rows[rows.length - 1].querySelector(".star").click(); });
   await page.waitForFunction(() => { const x = document.querySelector("#komCan .sugg"); return x && x.style.display !== "none"; }, null, { timeout: 6000 }).catch(() => {});
   const sg = await page.evaluate(() => { const x = document.querySelector("#komCan .sugg"), b = x.querySelector("button"), t = x.querySelector("p") ? x.querySelector("p").textContent : ""; let eased = null, lbl = null;

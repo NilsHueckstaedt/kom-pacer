@@ -317,8 +317,10 @@
       if (KP.requiredPower(hi, seg, 0, seg.total / hi, r, e) <= powerCap(hi).w) { for (let i = 0; i < 9; i++) { const m = 0.5 * (lo + hi); if (KP.requiredPower(m, seg, 0, seg.total / m, r, e) <= powerCap(m).w) hi = m; else lo = m; } o.best = hi;
         o.lines.push(`Mit deiner Leistung heute etwa ${fmt(hi)} – ${Math.max(1, Math.round(hi - seg.kom))} s über der Bestzeit.`); }
       let sx = 0, sy = 0; for (const c of seg.secs) { sx += Math.sin(c.b * RAD) * c.L; sy += Math.cos(c.b * RAD) * c.L; }
+      const straight = Math.hypot(sx, sy) / seg.total;                                 // 1 = schnurgerade, 0 = Rundkurs
       const wd = (Math.atan2(sx, sy) / RAD + 540) % 360, at = (ws) => KP.requiredPower(t, seg, 0, v0, r, Object.assign({}, e, { ws, wd }));
-      if (at(14) <= cap) { let a = 0, b = 14; for (let i = 0; i < 7; i++) { const m = 0.5 * (a + b); if (at(m) <= cap) b = m; else a = m; } o.tail = b;
+      if (straight < 0.6) o.lines.push("Das Segment ist ein Rundkurs oder wechselt stark die Richtung: Wind hilft hier kaum, am besten ist ein windstiller Tag.");
+      else if (at(14) <= cap) { let a = 0, b = 14; for (let i = 0; i < 7; i++) { const m = 0.5 * (a + b); if (at(m) <= cap) b = m; else a = m; } o.tail = b;
         o.lines.push(`Machbar ab etwa ${b.toFixed(1).replace(".", ",")} m/s Rückenwind genau von hinten.`); }
       else o.lines.push("Auch mit starkem Rückenwind reicht deine Leistung derzeit nicht.");
     }

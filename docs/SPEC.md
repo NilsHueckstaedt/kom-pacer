@@ -88,6 +88,12 @@ Jede Anforderung hat eine Nummer; die Tests in `web/tests/e2e.js` nennen die Num
 | F76 | Höhenprofil der Route mit Position, Höhenmetern und Segmenten unterwegs | Auswahl: Karte Nr. 12 |
 | F77 | Regen auf der Route: Wahrscheinlichkeit, Stelle und Zeit bis dahin aus der Stundenvorhersage, alle 15 Minuten aufgefrischt | Auswahl: Karte Nr. 15 |
 | F78 | KOM-Runde für heute: gemerkte Segmente zuerst, eigene KOMs bleiben draußen (ergänzt F40) | Auswahl: Karte Nr. 11 |
+| F79 | Fahrt-Bericht: nach dem Speichern oder Hochladen bleibt je Fahrt ein Bericht (Kennzahlen, Leistungskurve, Zeit in den Zonen, beste Leistungen, Segmente, Fazit); die letzten 30 im Training unter „Letzte Fahrten“ | Auswahl: Auswertung Nr. 23 |
+| F80 | Bestwerte-Meldung: neue beste Leistung über 5 s, 1, 2, 5 oder 20 Minuten wird sofort gemeldet und steht im Bericht | Auswahl: Auswertung Nr. 24 |
+| F81 | Vergleich zweier Versuche im Segment-Blatt: Tempo über die Strecke als zwei Linien, Stelle mit dem größten Zeitverlust | Auswahl: Auswertung Nr. 25 |
+| F82 | Monatsbericht: Fahrten, Zeit, Strecke, Höhenmeter, Belastung, Rollenanteil, Bestwerte und KOM-Versuche je Monat, sechs Monate zurück | Auswahl: Auswertung Nr. 26 |
+| F83 | Rolle gegen Straße: Verhältnis der besten 20-Minuten-Leistung drinnen und draußen aus Strava, per Knopf als Rollen-Prozent übernommen | Auswahl: Auswertung Nr. 27 |
+| F84 | Eigene Datenseite: zweite Seite im Daten-Reiter (Tipp auf das Tempo) mit sechs im Menü wählbaren Werten | Auswahl: Daten Nr. 17 |
 
 ### Nicht funktional
 
@@ -221,6 +227,12 @@ nachgebildeten Bluetooth-Sensoren und nachgebildeten Diensten. Mit `--online` zu
 | F76 | ja, mit nachgebildeten Höhen | lange Routen, Segmente auf der Route |
 | F77 | ja, mit nachgebildeter Vorhersage | Treffsicherheit; die Vorhersage ist stundengenau, nicht minutengenau |
 | F78 | nein, nur die Sortierung im Code | die ganze Runde auf der Straße |
+| F79 | ja, mit nachgebildeter Fahrt | Bericht nach einer echten langen Fahrt |
+| F80 | ja | Vergleichswerte aus dem echten Strava |
+| F81 | ja, mit zwei nachgebildeten Spuren | zwei echte Versuche |
+| F82 | ja, mit vier nachgebildeten Fahrten | echte Monate |
+| F83 | ja, mit nachgebildeten Werten | ob Strava Rollenfahrten zuverlässig als solche kennzeichnet |
+| F84 | ja | Bedienung mit Handschuhen |
 | N3, N5 | ja | – |
 | N7, N8 | ja | Offline-Start auf dem iPhone (Safari und Home-Bildschirm) |
 | N9 | nein (nur über die übrigen Tests abgesichert) | tatsächlicher Akkuverbrauch auf dem iPhone |

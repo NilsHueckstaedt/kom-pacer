@@ -252,7 +252,7 @@
   // ---------- Strava-Abgleich, Formkurve und Vorschläge ----------
   // Fahrten der letzten 180 Tage: [id, Tag, Sekunden, Watt|null, gemessen 0/1, Name, Meter, Höhenmeter]
   let acts = kp.store.get("kp_acts", null); if (!acts || !Array.isArray(acts.list)) acts = { at: 0, list: [] };
-  if (acts.list.length && acts.list[0].length < 8) acts.at = 0;             // ältere Fassung ohne Strecke und Höhenmeter: neu laden
+  if (acts.list.length && acts.list[0].length < 9) acts.at = 0;             // ältere Fassung ohne Strecke und Höhenmeter: neu laden
   const DAYMS = 86400000, plus = (d, n) => { const x = day(d); x.setDate(x.getDate() + n); return iso(x); };
   let syncing = false;
   async function sync(force) {
@@ -263,7 +263,7 @@
       const l = await kp.stravaGet(`/athlete/activities?after=${Math.floor((Date.now() - 180 * DAYMS) / 1000)}&per_page=200`);
       if (!Array.isArray(l)) throw new Error("keine Liste");
       acts = { at: Date.now(), list: l.filter((a) => /Ride$/.test(a.sport_type || a.type || "") && !/EBike/.test(a.sport_type || a.type || "") && a.moving_time > 0)
-        .map((a) => [a.id, String(a.start_date_local || a.start_date).slice(0, 10), a.moving_time, Math.round(a.weighted_average_watts || a.average_watts || 0) || null, a.device_watts ? 1 : 0, String(a.name || "Fahrt").slice(0, 40), Math.round(a.distance || 0), Math.round(a.total_elevation_gain || 0)]) };
+        .map((a) => [a.id, String(a.start_date_local || a.start_date).slice(0, 10), a.moving_time, Math.round(a.weighted_average_watts || a.average_watts || 0) || null, a.device_watts ? 1 : 0, String(a.name || "Fahrt").slice(0, 40), Math.round(a.distance || 0), Math.round(a.total_elevation_gain || 0), a.trainer || /Virtual/.test(a.sport_type || a.type || "") ? 1 : 0]) };
       kp.store.set("kp_acts", acts);
       const n = match();
       if (n) msg(n === 1 ? "Eine Fahrt aus Strava als erledigt übernommen." : `${n} Fahrten aus Strava als erledigt übernommen.`, "ok");
@@ -377,11 +377,71 @@
     return l.length;
   }
   const tsbNow = () => { if (acts.list.length < 3) return null; const f = form(), c = f[f.length - 1]; return c.ctl - c.atl; };
+  // ---------- Letzte Fahrten: Bericht je Fahrt ----------
+  const hm = (sec) => (sec >= 3600 ? hrs(sec) : Math.round(sec / 60) + " min"), de = (v, d) => v.toFixed(d || 0).replace(".", ",");
+  function reportBody(r) {
+    const o = H("div", "repBody"), t = H("div", "tiles");
+    for (const [v, l] of [[de(r.km, 1) + " km", "Strecke"], [hm(r.mov), "Fahrzeit"], [r.avg == null ? null : de(r.avg, 1), "Ø km/h"], [r.avgP, "Ø Watt"], [r.np, "NP Watt"], [r.kj, "Arbeit kJ"], [r.avgH, "Ø Puls"], [r.hMax, "Max Puls"], [r.elev, "Höhenmeter"]]) { if (v == null) continue; const d = H("div"); d.append(H("b", "", String(v)), H("span", "", l)); t.append(d); }
+    o.append(H("p", "fz", r.fz), t);
+    for (const x of r.prs || []) o.append(H("p", "pr", "★ " + x));
+    if (r.pw) { const top = Math.max(...r.pw, ftpOut()), max = Math.ceil(top / 100) * 100, n = r.pw.length, mins = r.mov / 60;
+      o.append(H("h4", "", "Leistung"), lineChart({ n, min: 0, max, grid: [0, Math.round(max / 2), max], ticks: [[0, "0"], [Math.round(n / 2), Math.round(mins / 2) + " min"], [n - 1, Math.round(mins) + " min"]], series: [{ name: "Leistung", c: "s1", v: r.pw, end: r.avgP ? "Ø " + r.avgP + " W" : "" }], h: 150, right: 62,
+        aria: `Leistungsverlauf der Fahrt, Durchschnitt ${r.avgP} Watt`, idle: "Tippe auf die Kurve, um einen Zeitpunkt zu sehen.", tip: (i) => ["Minute " + Math.round(i / (n - 1) * mins), r.pw[i] + " W" + (r.hr && r.hr[i] ? " · Puls " + r.hr[i] : "")] })); }
+    if (r.z) { const tot = r.z.reduce((a, b) => a + b, 0) || 1; o.append(H("h4", "", "Zeit in den Zonen"));
+      r.z.forEach((sec, i) => { if (!sec) return; const row = H("div", "srow"), top = H("div", "top"), bar = H("div", "sbar"), f = H("i"); top.append(H("span", "", ZN[i]), H("span", "val", hm(sec) + " · " + Math.round(sec / tot * 100) + " %")); f.style.width = Math.max(2, sec / tot * 100) + "%"; f.style.background = ZONE[i][1]; bar.append(f); row.append(top, bar); o.append(row); }); }
+    if (r.b) { o.append(H("h4", "", "Beste Leistungen dieser Fahrt")); const bt = H("div", "tiles"); [["5 s", 0], ["1 min", 1], ["2 min", 2], ["5 min", 3], ["20 min", 4]].forEach(([l, i]) => { if (!r.b[i]) return; const d = H("div"); d.append(H("b", "", r.b[i] + " W"), H("span", "", l)); bt.append(d); }); o.append(bt); }
+    if (r.efforts && r.efforts.length) { o.append(H("h4", "", "Segmente")); for (const e of r.efforts) { const df = e.t - e.kom, row = H("div", "srow"), top = H("div", "top"); top.append(H("span", "", e.name), H("span", "val", `${Math.floor(e.t / 60)}:${String(Math.round(e.t % 60)).padStart(2, "0")} · ${df < 0 ? "−" : "+"}${de(Math.abs(df), 1)} s`)); row.append(top); o.append(row); } }
+    return o;
+  }
+  function renderReports() {
+    const box = $("repBox"); if (!box) return; box.textContent = ""; const list = kp.reps();
+    if (!list.length) { box.append(H("p", "hint", "Nach jeder Fahrt, die du speicherst oder hochlädst, steht hier ein Bericht: Leistung, Zonen, Bestwerte und Segmente.")); return; }
+    list.slice(0, 10).forEach((r, k) => { const c = H("div", "rep"), hd = H("button", "repHead"), d = new Date(r.at);
+      const a = H("span", "n"); a.append(H("b", "", r.title), H("small", "", d.toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "numeric" }) + " · " + hm(r.mov) + (r.indoor ? " · Rolle" : " · " + de(r.km, 1) + " km") + (r.avgP ? " · Ø " + r.avgP + " W" : "") + (r.prs && r.prs.length ? " · ★" : "")));
+      hd.append(a, H("i", "", "›")); hd.setAttribute("aria-expanded", "false");
+      hd.onclick = () => { const b = c.querySelector(".repBody"); if (b) { b.remove(); c.classList.remove("open"); hd.setAttribute("aria-expanded", "false"); } else { c.append(reportBody(r)); c.classList.add("open"); hd.setAttribute("aria-expanded", "true"); } };
+      c.append(hd); box.append(c); if (k === 0 && Date.now() - r.at < 12 * 3600000) hd.onclick(); });
+  }
+  // ---------- Monatsbericht ----------
+  let mOff = 0;
+  function monthData(off) {
+    const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - off); const key = iso(d).slice(0, 7), mine = acts.list.filter((a) => a[1].slice(0, 7) === key), o = { key, name: d.toLocaleDateString("de-DE", { month: "long", year: "numeric" }), n: mine.length, sec: 0, m: 0, hm: 0, load: 0, in: 0 };
+    for (const a of mine) { o.sec += a[2]; o.m += a[6] || 0; o.hm += a[7] || 0; o.load += load(a); if (a[8]) o.in++; }
+    const pa = kp.pcActs(), ids = new Set(mine.map((a) => String(a[0]))); o.p2 = 0; o.p20 = 0; for (const id in pa) if (ids.has(id) && pa[id].b) { o.p2 = Math.max(o.p2, pa[id].b[8] || 0); o.p20 = Math.max(o.p20, pa[id].b[14] || 0); }
+    const tr = kp.tries(); o.tries = 0; o.trSegs = 0; for (const id in tr) { const k = tr[id].filter((x) => String(x[0]).slice(0, 7) === key).length; if (k) { o.tries += k; o.trSegs++; } }
+    return o;
+  }
+  function renderMonth() {
+    const box = $("monthBox"); if (!box) return; box.textContent = "";
+    if (acts.list.length < 1) { box.append(H("p", "hint", "Sobald Fahrten aus Strava vorliegen, fasst die App hier jeden Monat zusammen.")); return; }
+    const m = monthData(mOff), p = monthData(mOff + 1), nav = H("div", "mnav"), prev = H("button", "", "‹"), next = H("button", "", "›"), lines = [];
+    prev.setAttribute("aria-label", "Monat davor"); next.setAttribute("aria-label", "Monat danach"); next.disabled = mOff === 0; prev.disabled = mOff >= 5;
+    prev.onclick = () => { mOff++; renderMonth(); }; next.onclick = () => { mOff--; renderMonth(); };
+    nav.append(prev, H("b", "", m.name), next); box.append(nav);
+    if (!m.n) { box.append(H("p", "hint", "In diesem Monat gibt es noch keine Fahrt.")); return; }
+    const t = H("div", "tiles"); for (const [v, l] of [[m.n, m.n === 1 ? "Fahrt" : "Fahrten"], [hrs(m.sec), "Zeit"], [Math.round(m.m / 1000) + " km", "Strecke"], [m.hm.toLocaleString("de-DE") + " m", "Höhenmeter"], [Math.round(m.load), "Belastung"], [m.in, "davon Rolle"]]) { const d = H("div"); d.append(H("b", "", String(v)), H("span", "", l)); t.append(d); }
+    box.append(t);
+    if (p.n && p.load > 0) { const ch = Math.round((m.load / p.load - 1) * 100); lines.push(mOff === 0 ? `Bisher ${Math.round(m.load / p.load * 100)} % der Belastung vom ${p.name.split(" ")[0]}.` : ch >= 5 ? `Belastung ${ch} % höher als im ${p.name.split(" ")[0]}.` : ch <= -5 ? `Belastung ${-ch} % niedriger als im ${p.name.split(" ")[0]}.` : `Belastung etwa wie im ${p.name.split(" ")[0]}.`); }
+    if (m.p2) lines.push(`Beste 2-Minuten-Leistung im Monat: ${m.p2} W` + (p.p2 ? ` (Vormonat ${p.p2} W, ${sgn(m.p2 - p.p2)} W).` : "."));
+    if (m.p20) lines.push(`Beste 20-Minuten-Leistung: ${m.p20} W` + (p.p20 ? ` (Vormonat ${p.p20} W).` : "."));
+    lines.push(m.tries ? `${m.tries} KOM-Versuch${m.tries === 1 ? "" : "e"} auf ${m.trSegs} Segment${m.trSegs === 1 ? "" : "en"}.` : "Kein KOM-Versuch mit der App in diesem Monat.");
+    const ul = H("ul", "notes"); for (const l of lines) ul.append(H("li", "", l)); box.append(ul);
+  }
+  // ---------- Rolle gegen Straße: beste 20-Minuten-Leistung (ersatzweise 5 Minuten) drinnen und draußen ----------
+  function indoorRatio() {
+    const pa = kp.pcActs(), g = [{ n: 0, b: 0 }, { n: 0, b: 0 }], g5 = [{ n: 0, b: 0 }, { n: 0, b: 0 }];
+    for (const a of acts.list) { const x = pa[a[0]]; if (!x || !x.b || !a[4]) continue; const k = a[8] ? 1 : 0; if (x.b[14]) { g[k].n++; g[k].b = Math.max(g[k].b, x.b[14]); } if (x.b[10]) { g5[k].n++; g5[k].b = Math.max(g5[k].b, x.b[10]); } }
+    const u = g[0].n >= 2 && g[1].n >= 2 ? [g, "20 Minuten"] : g5[0].n >= 2 && g5[1].n >= 2 ? [g5, "5 Minuten"] : null;
+    return u ? { out: u[0][0].b, in: u[0][1].b, pct: Math.round(u[0][1].b / u[0][0].b * 100), dur: u[1], nIn: u[0][1].n, nOut: u[0][0].n } : null;
+  }
   function renderAna() {
     const box = $("anaBox"); if (!box) return; box.textContent = "";
     const c = kp.curve2(28), hasPc = c.recent.n + c.before.n > 0, hasActs = acts.list.length >= 3, r = Math.round, notes = [];
     if (!hasPc && !hasActs) { box.append(H("p", "hint", "Sobald Strava verbunden ist und Fahrten mit Powermeter vorliegen, stehen hier deine Leistungskurve, die Wochenbelastung und eine Vorschau deiner Frische.")); return; }
     const ins = H("ul", "notes"); box.append(ins);
+    const ir = indoorRatio();
+    if (ir) { notes.push(`Rolle gegen Straße: über ${ir.dur} schaffst du drinnen ${ir.in} W, draußen ${ir.out} W – das sind ${ir.pct} %. Eingestellt sind ${inPct} %.`);
+      if (Math.abs(ir.pct - inPct) >= 2 && ir.pct >= 80 && ir.pct <= 100) { const bt = H("button", "btn", `Rolle auf ${ir.pct} % stellen`); bt.id = "inPctFit"; bt.onclick = () => { $("inPct").value = ir.pct; $("inPct").dispatchEvent(new Event("change")); renderAna(); }; box.append(bt); } }
     // --- Leistungskurve ---
     if (hasPc) {
       box.append(H("h4", "", "Leistungskurve"));
@@ -503,7 +563,7 @@
   let openWk = null;
   function renderList() {
     const td = today();
-    renderAdvice(td); renderStats(); renderForm(); renderAna();
+    renderAdvice(td); renderStats(); renderForm(); renderAna(); renderReports(); renderMonth();
     // 1) Was steht an?
     const nextBox = $("planNext"); nextBox.innerHTML = "";
     const todo = tp.concat(plan).filter((w) => !w.done && w.date && w.date >= td).sort((x, y) => x.date.localeCompare(y.date))[0];
@@ -734,5 +794,5 @@
   if (run) run.paused = true;       // nach Neuladen: pausiert fortsetzen
   renderList(); render();
   kp.awake.push(() => !!run && !run.paused);
-  window.__train = { stepList, eff, p2: () => p2, sync, match, form, advice: () => advice(today()), acts: () => acts, stats, easeBefore, tsb: tsbNow, forecast, weekLoads, renderAna, erg: () => T, ergMatch, ergK: () => M.k, parseText, parseZwo, add, start, tp: () => tp, plan: () => plan, run: () => run, watts };
+  window.__train = { renderReports, renderMonth, monthData, indoorRatio, lineChart, stepList, eff, p2: () => p2, sync, match, form, advice: () => advice(today()), acts: () => acts, stats, easeBefore, tsb: tsbNow, forecast, weekLoads, renderAna, erg: () => T, ergMatch, ergK: () => M.k, parseText, parseZwo, add, start, tp: () => tp, plan: () => plan, run: () => run, watts };
 })();

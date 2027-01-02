@@ -563,7 +563,7 @@
   let openWk = null;
   function renderList() {
     const td = today();
-    renderAdvice(td); renderStats(); renderForm(); renderAna(); renderReports(); renderMonth();
+    renderAdvice(td); renderStats(); renderForm(); renderAna(); renderReports(); renderMonth(); renderVr();
     // 1) Was steht an?
     const nextBox = $("planNext"); nextBox.innerHTML = "";
     const todo = tp.concat(plan).filter((w) => !w.done && w.date && w.date >= td).sort((x, y) => x.date.localeCompare(y.date))[0];
@@ -617,6 +617,7 @@
   function start(id) {
     const w = eff(find(id));
     if (!w) return;
+    if (kp.VR.on) kp.vrStop();
     run = { id, i: 0, t: 0, paused: false, sum: 0, n: 0, tsum: 0, alt: kp.indoor() };
     last = Date.now();
     const rec = kp.rec();
@@ -670,6 +671,34 @@
     return Math.round(tg * M.k);
   }
   const ctl = (bytes) => { if (!T.cp) return Promise.resolve(); return T.cp.writeValue(Uint8Array.from(bytes)).catch(() => {}); };
+  // Steigung vorgeben (Simulationsmodus): pct in Prozent, null = zurück zur leichten Grundsteigung
+  function slope(pct) {
+    if (!T.on) return;
+    const v = pct == null ? 100 : Math.round(Math.max(-10, Math.min(15, pct)) * 100), key = "s" + v, now = Date.now();
+    if (key === T.sent || now - T.at < 900) return;
+    T.sent = key; T.at = now; T.slope = v / 100;
+    ctl([0x11, 0, 0, v & 255, (v >> 8) & 255, 40, 51]);
+  }
+  // KOM-Training aus einem Segment: Wiederholungen in der Dauer des Segments mit der nötigen Leistung, dazwischen lange Pausen
+  function fromSegment(seg) {
+    const need = kp.segInfo(seg, kp.rider(), kp.env()).need, Tm = Math.max(20, seg.kom), reps = Math.max(3, Math.min(8, Math.round(600 / Tm))), pct = Math.min(250, Math.round(need / ftpOut() * 100)), rest = Math.max(120, Math.round(Tm * 2.5 / 30) * 30);
+    const steps = [rp(12, 45, 75), ...rpt(3, st(1, 105), st(1, 50)), st(3, 55)];
+    for (let i = 0; i < reps; i++) { steps.push({ dur: Math.round(Tm), a: pct / 100, b: pct / 100, n: `${seg.name} – Versuch ${i + 1}` }); steps.push(st(rest / 60, 50)); }
+    steps.pop(); steps.push(...CD());
+    const w = { id: "k" + Date.now() + Math.random().toString(36).slice(2, 6), name: "KOM-Training: " + String(seg.name).slice(0, 28), date: null, seg: seg.id, why: `${reps} × ${durT(Math.round(Tm))} mit ${Math.round(need)} W – genau das verlangt der KOM. Auf der Rolle gilt dein Rollen-Prozent.`, steps };
+    plan = plan.filter((x) => x.seg !== seg.id); add(w); return w;
+  }
+  // Auf der Rolle nachfahren: machbare Segmente und die letzten eigenen Strecken
+  function renderVr() {
+    const box = $("vrBox"), head = $("vrHead"); if (!box) return; const on = kp.indoor(); box.style.display = head.style.display = on ? "" : "none"; if (!on) return;
+    box.textContent = "";
+    const can = kp.komCan().slice(0, 4).map((x) => x.seg), rest = kp.segs().filter((x) => !can.includes(x)).slice(0, Math.max(0, 3 - can.length)), list = can.concat(rest), rides = kp.heat().filter((h) => Array.isArray(h)).slice(0, 3);
+    const row = (name, sub, fn) => { const r = H("div", "vrRow"), n = H("span", "n"), b = H("button", "go", "Fahren"); n.append(H("b", "", name), H("small", "", sub)); b.onclick = () => fn(b); r.append(n, b); box.append(r); };
+    for (const x of list) row(x.name, `Segment · ${kp.segBrief(x).len} · KOM ${kp.segBrief(x).kom} · Steigung am Trainer`, () => kp.vrStart(x));
+    for (const h of rides) row(h[1], `Deine Fahrt · erste 5 km · gegen die Zielzeit`, async (b) => { b.disabled = true; b.textContent = "Lädt …"; const c = await kp.rideCourse(h, 5000).catch(() => null); b.disabled = false; b.textContent = "Fahren"; if (c) kp.vrStart(c); else msg("Diese Strecke lässt sich gerade nicht laden.", "bad"); });
+    if (!list.length && !rides.length) box.append(H("p", "hint", "Sobald Segmente oder Fahrten aus Strava geladen sind, kannst du sie hier auf der Rolle nachfahren: Der Trainer stellt die Steigung ein, du fährst gegen die KOM-Zeit oder deinen besten Versuch."));
+    else box.append(H("p", "hint", T.on ? "Der Trainer stellt die Steigung der Strecke ein. Schalten wie draußen." : "Ohne verbundenen Trainer bleibt der Widerstand gleich; Tempo und Zeit rechnet die App trotzdem mit der Steigung."));
+  }
   function ergSet(w) {          // w = Watt, null = frei fahren (leichte Steigung, Leistung über Gang und Tritt)
     if (!T.on) return;
     const now = Date.now();
@@ -794,5 +823,5 @@
   if (run) run.paused = true;       // nach Neuladen: pausiert fortsetzen
   renderList(); render();
   kp.awake.push(() => !!run && !run.paused);
-  window.__train = { renderReports, renderMonth, monthData, indoorRatio, lineChart, stepList, eff, p2: () => p2, sync, match, form, advice: () => advice(today()), acts: () => acts, stats, easeBefore, tsb: tsbNow, forecast, weekLoads, renderAna, erg: () => T, ergMatch, ergK: () => M.k, parseText, parseZwo, add, start, tp: () => tp, plan: () => plan, run: () => run, watts };
+  window.__train = { slope, fromSegment, renderVr, renderReports, renderMonth, monthData, indoorRatio, lineChart, stepList, eff, p2: () => p2, sync, match, form, advice: () => advice(today()), acts: () => acts, stats, easeBefore, tsb: tsbNow, forecast, weekLoads, renderAna, erg: () => T, ergMatch, ergK: () => M.k, parseText, parseZwo, add, start, tp: () => tp, plan: () => plan, run: () => run, watts };
 })();

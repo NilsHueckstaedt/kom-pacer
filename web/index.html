@@ -88,7 +88,7 @@
   #routeRain { flex:0 0 100%; font-size:14px; color:var(--dim); padding:2px 0 4px; }
   .windPin { display:flex; align-items:center; justify-content:center; width:22px; height:22px; border-radius:50%; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.35); font-size:15px; font-weight:700; line-height:1; }
   .windPin i { display:block; font-style:normal; } .windPin.ok { color:#1f9d55; } .windPin.bad { color:#d70015; } .windPin.mid { color:#8e8e93; }
-  .fab.on { color:var(--accent); }
+  #heatBtn.on { color:var(--accent); }
   #map-view.routing #mapBtns { bottom:250px; } #map-view.routing #roundBtn, #map-view.routing #gpxBtn, #map-view.routing #heatBtn { display:none; }
   #routeKm { font-size:22px; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
   #routeEta { font-size:13px; color:var(--dim); font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -512,6 +512,11 @@
   .mnav { display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; } .mnav b { font-size:17px; font-weight:600; } .mnav button { width:44px; height:44px; border:0; border-radius:22px; background:var(--fill); color:var(--fg); font-size:22px; } .mnav button:disabled { opacity:.3; }
   #monthBox .notes { margin:6px 0 0; padding:0 0 0 18px; font-size:15px; line-height:1.4; } #monthBox .notes li { margin:0 0 6px; }
   #inPctFit { margin:0 0 12px; }
+  #vrEnd { order:9; align-self:center; margin:10px 0 0; min-height:40px; padding:0 18px; border:0; border-radius:20px; background:var(--fill); color:var(--red); font:inherit; font-size:15px; font-weight:600; }
+  .vrRow { display:flex; align-items:center; gap:10px; padding:8px 0; } .vrRow + .vrRow { border-top:.5px solid var(--line); } .vrRow .n { flex:1; min-width:0; }
+  .vrRow b { display:block; font-size:16px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .vrRow small { display:block; font-size:13px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .vrRow .go { flex:0 0 auto; min-height:40px; padding:0 16px; border:0; border-radius:20px; background:var(--accent); color:var(--accent-fg); font:inherit; font-size:15px; font-weight:600; } #vrBox .hint { margin:8px 0 0; }
+  .segActs { display:flex; gap:8px; margin-top:10px; } .segActs:empty { display:none; } .segActs button { flex:1; min-height:44px; border:0; border-radius:12px; background:var(--fill); color:var(--accent); font:inherit; font-size:14px; font-weight:600; }
   .cmpBtn { display:block; width:100%; margin:10px 0 0; min-height:44px; border:0; border-radius:12px; background:var(--fill); color:var(--accent); font:inherit; font-size:15px; font-weight:600; }
   .cmpBox { margin-top:10px; } .cmpBox p { margin:0 0 8px; font-size:14px; line-height:1.35; }
   #anaBox .tiles { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:14px; }
@@ -697,6 +702,7 @@
     <div id="sbTrack"><i id="sbFill"></i><i id="sbMid"></i><i id="sbGhost"></i></div>
     <div id="sbTxt"><span id="sbL"></span><span id="sbR"></span></div>
   </div>
+  <button id="vrEnd" style="display:none">Nachfahren beenden</button>
   <div id="komCard" class="card">
     <div id="komHead"><span id="komBadge"></span><span id="komWhen"><b id="kwMain"></b><i id="kwSep"></i><span id="kwRest"></span></span></div>
     <div id="komGrid">
@@ -729,6 +735,8 @@
     <button class="btn primary" id="ftpSet" style="display:none"></button>
     <label class="switch card" id="indoorRow">Auf der Rolle fahren <input type="checkbox" id="indoor"></label>
     <p class="hint" id="indoorHint">Ohne GPS: Tempo und Strecke kommen aus der Leistung. Die Wattvorgaben sinken, lange Ausfahrten werden durch kürzere Rollen-Einheiten ersetzt.</p>
+    <h3 class="grp" id="vrHead" style="display:none">Auf der Rolle nachfahren</h3>
+    <div id="vrBox" class="card" style="display:none"></div>
     <div id="planAdvice" class="card" style="display:none"></div>
     <div id="planNext"></div>
 

@@ -510,7 +510,7 @@ async function testSegPopup(browser) {
   await page.screenshot({ path: path.join(SHOTS, "karte-kom-info.png") });
   check("F33", "Tipp auf ein Segment zeigt Länge, KOM-Zeit, nötiges Tempo und nötige Leistung", pop && /^Radbrücke/.test(pop.t) && /^6\d0 m · [+−]\d,\d % · KOM 0:57$/.test(pop.row) && /^\d\d,\d$/.test(pop.nums[0]) && +pop.nums[1] > 300 && +pop.nums[1] < 650, pop ? `${pop.row} · ${pop.nums[0]} km/h · ${pop.nums[1]} W` : "keine Übersicht");
   check("F33", "Einschätzung „machbar?“ aus nötiger Leistung und eigener Höchstleistung (FTP 250 → 607 W über 56 s)", pop && pop.nums[2] === "607" && /^(Machbar|Knapp machbar|Sehr schwer|Derzeit außer Reichweite).* \(\d+ % deiner Leistung\)$/.test(pop.verdict), pop ? pop.verdict : "");
-  await page.click("#segSheet button:last-child"); await page.waitForFunction(() => window.__nav.route(), null, { timeout: 10000 }).catch(() => {}); await page.waitForTimeout(600);
+  await page.click("#segSheet button.navGo"); await page.waitForFunction(() => window.__nav.route(), null, { timeout: 10000 }).catch(() => {}); await page.waitForTimeout(600);
   check("F33", "„Zum Start navigieren“ startet die Navigation zum Segmentstart", await page.evaluate(() => !!__nav.route() && segSheet.style.display === "none"));
   check("N5", "Keine Skriptfehler", page.errs.length === 0, page.errs.join("; "));
   await ctx.close();
@@ -626,7 +626,7 @@ async function testPlus(browser) {
   await page.screenshot({ path: path.join(SHOTS, "karte-kom-runde.png") });
   let via = "";
   await page.route(/routing\.openstreetmap\.de/, (r) => { via = r.request().url(); r.fallback(); });
-  await page.click("#segSheet button:last-child"); await page.waitForFunction(() => window.__nav.route(), null, { timeout: 10000 }).catch(() => {}); await page.waitForTimeout(500);
+  await page.click("#segSheet button.navGo"); await page.waitForFunction(() => window.__nav.route(), null, { timeout: 10000 }).catch(() => {}); await page.waitForTimeout(500);
   const pts = (via.match(/driving\/([^?]+)/) || ["", ""])[1].split(";");
   check("F40", "„Runde starten“ führt über Start, Mitte und Ende jedes Segments und zurück zum Standort", rs.t === "KOM-Runde" && rs.rows === rd.n && pts.length === 2 + 3 * rd.n && pts[0] === pts[pts.length - 1] && await page.evaluate(() => !!__nav.route() && segSheet.style.display === "none"), `${pts.length} Wegpunkte`);
   // --- Training: Fahrten aus Strava abhaken ---
@@ -817,6 +817,31 @@ async function testIndoor(browser) {
   await page.evaluate(() => { __trainer.watts = 0; }); await page.waitForTimeout(10000);
   const n1 = await page.evaluate(() => __kp.rec().samples.length); await page.waitForTimeout(2000);
   check("F37", "Ohne Tritt pausiert die Aufzeichnung von selbst", await page.evaluate((n1) => __kp.rec().samples.length === n1, n1));
+  // ---- Auf der Rolle nachfahren ----
+  await page.evaluate(() => { __trainer.watts = 350; }); await page.waitForTimeout(1700);
+  const vr = await page.evaluate(async () => {
+    const pts = []; for (let d = 0; d <= 600; d += 20) pts.push([52.4 + d / 111320, 13.05, 30 + (d > 200 && d <= 400 ? (d - 200) * 0.04 : d > 400 ? 8 : 0)]);
+    const seg = KP.buildSegment({ id: "vr1", name: "Testberg", kom: 70, pts }), w0 = __trainer.writes.length, o = { ok: __kp.vrStart(seg), view: __kp.view(), title: __kp.rec().title };
+    __kp.ff(3); o.d0 = Math.round(__kp.VR.d); o.st0 = __kp.S.state; o.end = getComputedStyle(vrEnd).display !== "none";
+    let seen = 0; for (let i = 0; i < 40 && !__kp.VR.done; i++) { __kp.ff(4); if (__kp.S.state === 1) { seen++; o.bar = sbR.textContent; o.mode = document.getElementById("ride").className; } await new Promise((r) => setTimeout(r, 950)); }
+    o.seen = seen; o.done = __kp.VR.done; o.toast = toast.textContent; o.result = __kp.S.result; o.tries = (__kp.tries().vr1 || []).length; o.trace = !!__kp.bestTrace("v:vr1");
+    o.slopes = __trainer.writes.slice(w0).filter((x) => x[0] === 0x11).map((x) => { const v = x[3] + 256 * x[4]; return (v > 32767 ? v - 65536 : v) / 100; });
+    __kp.ff(30); o.off = !__kp.VR.on; await new Promise((r) => setTimeout(r, 1000)); o.back = __trainer.writes[__trainer.writes.length - 1].slice(0, 5).join();
+    // Training aus dem Segment
+    const n0 = __train.plan().length, w = __train.fromSegment(seg), w2 = __train.fromSegment(seg), hard = w2.steps.filter((x) => x.dur === 70 && /Testberg – Versuch/.test(x.n || ""));
+    o.wk = { name: w2.name, reps: hard.length, pct: Math.round(hard[0].a * 100), need: Math.round(__kp.segInfo(seg, __kp.rider(), __kp.env()).need), added: __train.plan().length - n0, why: w2.why };
+    // eigene Strecke
+    const enc = (P) => { let out = "", pl = 0, pn = 0; for (const [la, lo] of P) { for (const [v, pv] of [[Math.round(la * 1e5), pl], [Math.round(lo * 1e5), pn]]) { let d = (v - pv) << 1; if (v - pv < 0) d = ~d; while (d >= 0x20) { out += String.fromCharCode((0x20 | (d & 0x1f)) + 63); d >>= 5; } out += String.fromCharCode(d + 63); } pl = Math.round(la * 1e5); pn = Math.round(lo * 1e5); } return out; };
+    const line = []; for (let d = 0; d <= 7000; d += 100) line.push([52.4 + d / 111320, 13.05]);
+    localStorage.setItem("kp_heat", JSON.stringify([[enc(line), "Hausrunde", 42.5]]));
+    const c = await __kp.rideCourse(__kp.heat()[0], 5000); o.course = c && { total: Math.round(c.total), kom: c.kom, name: c.name, course: c.course };
+    document.querySelector('#tabs button[data-v="train"]').click(); __train.renderVr(); await new Promise((r) => setTimeout(r, 200));
+    o.rows = [...document.querySelectorAll("#vrBox .vrRow")].map((x) => x.querySelector("b").textContent + " / " + x.querySelector("small").textContent); o.shown = vrBox.offsetHeight > 0;
+    const rb = [...document.querySelectorAll("#vrBox .vrRow")].find((x) => /Hausrunde/.test(x.textContent)); if (rb) { rb.querySelector("button").click(); await new Promise((r) => setTimeout(r, 1500)); }
+    o.ride = __kp.VR.on && __kp.VR.seg && __kp.VR.seg.course === true; __kp.vrStop(); return o; });
+  check("F85", "Segment auf der Rolle nachfahren: Anlauf, Start an der Linie, Anzeige wie draußen, der Trainer bekommt die Steigung der Strecke; das Ergebnis zählt nicht als echter Versuch", vr.ok && vr.view === "ride" && vr.title === "Rolle: Testberg" && vr.d0 < 0 && vr.st0 === 0 && vr.end && vr.seen >= 3 && /m-seg/.test(vr.mode || "") && vr.done && /^Auf der Rolle: \d:\d\d – \d+(,\d)? s (unter|über) der Bestzeit\. Das zählt nicht für Strava\.$/.test(vr.toast) && vr.tries === 0 && vr.trace && vr.slopes.some((x) => x >= 3 && x <= 4.5) && vr.slopes.some((x) => Math.abs(x) < 0.5) && vr.off && vr.back === "17,0,0,100,0", `${vr.toast} · Steigungen ${[...new Set(vr.slopes.map((x) => x.toFixed(1)))].join("/")} %`);
+  check("F86", "KOM-Training aus dem Segment: Wiederholungen in der Dauer des Segments mit der nötigen Leistung; erneutes Anlegen ersetzt das alte", vr.wk.name === "KOM-Training: Testberg" && vr.wk.reps === 8 && Math.abs(vr.wk.pct - Math.round(vr.wk.need / 250 * 100)) <= 1 && vr.wk.added === 1 && /8 × 1:10 min mit \d+ W/.test(vr.wk.why), vr.wk.why);
+  check("F87", "Eigene Strecke nachfahren: aus einer Strava-Fahrt werden die ersten 5 km zur Strecke mit Zielzeit; die Liste im Training startet sie", vr.course && Math.abs(vr.course.total - 5000) < 150 && vr.course.kom > 300 && vr.course.course === true && vr.shown && vr.rows.some((x) => /^Hausrunde \/ Deine Fahrt/.test(x)) && vr.ride, vr.course ? `${vr.course.name}, Zielzeit ${vr.course.kom} s · ${vr.rows.length} Einträge` : "keine Strecke");
   // Wischen wechselt den Reiter
   const swipe = (x0, x1, sel) => page.evaluate(([x0, x1, sel]) => { const el = document.querySelector(sel), mk = (x) => new Touch({ identifier: 1, target: el, clientX: x, clientY: 300 });
     el.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [mk(x0)], changedTouches: [mk(x0)] })); el.dispatchEvent(new TouchEvent("touchend", { bubbles: true, touches: [], changedTouches: [mk(x1)] })); return __kp.view(); }, [x0, x1, sel]);

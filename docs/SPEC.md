@@ -94,6 +94,9 @@ Jede Anforderung hat eine Nummer; die Tests in `web/tests/e2e.js` nennen die Num
 | F82 | Monatsbericht: Fahrten, Zeit, Strecke, Höhenmeter, Belastung, Rollenanteil, Bestwerte und KOM-Versuche je Monat, sechs Monate zurück | Auswahl: Auswertung Nr. 26 |
 | F83 | Rolle gegen Straße: Verhältnis der besten 20-Minuten-Leistung drinnen und draußen aus Strava, per Knopf als Rollen-Prozent übernommen | Auswahl: Auswertung Nr. 27 |
 | F84 | Eigene Datenseite: zweite Seite im Daten-Reiter (Tipp auf das Tempo) mit sechs im Menü wählbaren Werten | Auswahl: Daten Nr. 17 |
+| F85 | Segment auf der Rolle nachfahren: Tempo aus Leistung und Steigung, der Trainer stellt die Steigung ein, Anzeige und Geist wie draußen; das Ergebnis zählt nicht als echter Versuch | Auswahl: Rolle Nr. 28 |
+| F86 | KOM-Training aus dem Segment: Wiederholungen in der Dauer des Segments mit der nötigen Leistung, angelegt aus dem Segment-Blatt | Auswahl: Rolle Nr. 29 |
+| F87 | Eigene Strecken nachfahren: die ersten 5 km einer Strava-Fahrt als Strecke mit Zielzeit (90 % der Rollen-FTP) und Geist des besten Rollen-Versuchs; Liste „Auf der Rolle nachfahren“ im Training | Auswahl: Rolle Nr. 30 |
 
 ### Nicht funktional
 
@@ -233,6 +236,9 @@ nachgebildeten Bluetooth-Sensoren und nachgebildeten Diensten. Mit `--online` zu
 | F82 | ja, mit vier nachgebildeten Fahrten | echte Monate |
 | F83 | ja, mit nachgebildeten Werten | ob Strava Rollenfahrten zuverlässig als solche kennzeichnet |
 | F84 | ja | Bedienung mit Handschuhen |
+| F85 | ja, mit nachgebildetem Trainer im Zeitraffer | ob der KICKR ROLLR die Steigungsvorgabe annimmt und wie sich das anfühlt |
+| F86 | ja | die Einheit am echten Trainer |
+| F87 | ja, mit nachgebildeter Fahrt ohne Höhen | echte Fahrten mit Höhenprofil |
 | N3, N5 | ja | – |
 | N7, N8 | ja | Offline-Start auf dem iPhone (Safari und Home-Bildschirm) |
 | N9 | nein (nur über die übrigen Tests abgesichert) | tatsächlicher Akkuverbrauch auf dem iPhone |
